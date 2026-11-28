@@ -25,7 +25,7 @@ export default function VideoCoverage() {
   return <main className="mx-auto max-w-5xl px-5 py-10">
     <p className="text-sm text-[var(--text-soft)]">Vegan Masala · Admin Hub</p>
     <h1 className="mt-2 text-3xl font-bold">Recipe video coverage</h1>
-    <p className="mt-3 text-[var(--text-soft)]">Counts published recipe videos, including updates stored in Vercel KV. Unpublished drafts are excluded. A video is counted when a published URL is present; playback is not tested.</p>
+    <p className="mt-3 text-[var(--text-soft)]">Counts videos for the public recipe catalogue, including published updates stored in Vercel KV. Private recipes and unpublished drafts are excluded. A video is counted when a published URL is present; playback is not tested. Recent publications can take a short time to appear on the public website.</p>
     <div className="mt-5 flex flex-wrap gap-3"><button type="button" disabled={loading} onClick={()=>void refresh()} className="rounded-lg border border-[var(--border)] px-4 py-2 font-semibold">{loading?'Checking…':'Refresh report'}</button><Link href="/admin/publisher" className="rounded-lg border border-[var(--border)] px-4 py-2">Recipe Publisher</Link></div>
     {error&&<p role="alert" className="mt-5 text-red-400">{error}</p>}
     {report&&<>
