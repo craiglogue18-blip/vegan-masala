@@ -43,7 +43,7 @@ async function boundedRead<T>(read: Promise<T>): Promise<T> {
   }
 }
 
-function checkedRevision(value: unknown): Revision | null {
+export function checkedRevision(value: unknown): Revision | null {
   if (value === null) return null;
   const revision = value as Revision;
   if (!revision || typeof revision !== 'object' || !revision.content ||

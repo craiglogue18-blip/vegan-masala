@@ -22,7 +22,13 @@ The editor stores the deployment ID server-side and polls every ten seconds whil
 
 ## Checks and recovery
 
-Run `node --test tests/publisher.test.cjs`, `npx tsc --noEmit`, and `npm run build`.
+Run `node --test tests/publisher.test.cjs tests/publisher-admin.test.cjs`, `npx tsc --noEmit`, and `npm run build`.
+
+After building, run `node tests/publisher-admin.integration.cjs` and `node tests/publisher-cache.integration.cjs`. Both use temporary loopback-only Redis REST simulators, not production storage. The admin integration checks authenticated access, draft save/reload, revision conflicts, published-only video coverage, storage failures, malformed drafts and deadline recovery against the built app. Its credentials and media URLs are disposable test values; no real media upload or deployment is performed.
+
+Admin recipe selection, saved-draft loading and video coverage use a fresh Redis MGET batch with a five-second response deadline. Provider failures, incomplete responses and malformed revisions return HTTP 503 with no source-content substitution or partial counts. This prevents an unreadable saved draft from appearing to be an empty draft. The deadline bounds waiting; it does not cancel the underlying SDK request. Retry loading after storage recovers. Admin reads do not use the public site's stale cached snapshot.
+
+The video coverage report uses the same public/indexable recipe selection as the catalogue and reads published revisions only. A published empty video field removes a file-based video from its count. Presence of a video URL is not a playback check. Fresh admin counts can briefly lead the public site's cached snapshot after publication.
 
 Before production rollout, use a separate preview KV/Blob store: confirm anonymous and cron credentials cannot access the publisher, cross-origin writes are rejected, large MP4 uploads work, draft saves do not alter public pages, stale tabs receive 409, and published ingredients/instructions/hero/video match the preview. Confirm production verification reports a mismatch on an older deployment, then succeeds only after the correct deployment and shared production storage are active. Verify Vercel ERROR/CANCELED states with a test deployment.
 

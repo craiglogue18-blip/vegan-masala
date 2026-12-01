@@ -3,22 +3,27 @@ import { revalidateTag } from 'next/cache';
 import { randomUUID } from 'node:crypto';
 import { getAllRecipeSlugs, getRecipeBySlug } from '@/lib/recipes';
 import { authorize } from '@/lib/publisher/auth';
+import { readAdminRevisions } from '@/lib/publisher/adminStorage';
 import { configured, initialContent, key, validate, PUBLISHED_RECIPES_TAG, type Revision } from '@/lib/publisher/content';
 export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const denied = authorize(req); if (denied) return denied;
   if (!configured()) return Response.json({error:'Connect persistent KV storage first'}, {status:503});
-  const slug = new URL(req.url).searchParams.get('slug');
-  if (!slug) {
-    const slugs = getAllRecipeSlugs();
-    const published = await Promise.all(slugs.map(slug=>kv.get<Revision>(key(slug,'published'))));
-    return Response.json({recipes:slugs.map((slug,i)=>({slug,title:published[i]?.content.title || getRecipeBySlug(slug)?.title}))}, {headers:{'Cache-Control':'no-store'}});
+  try {
+    const slug = new URL(req.url).searchParams.get('slug');
+    if (!slug) {
+      const slugs = getAllRecipeSlugs();
+      const published = await readAdminRevisions(slugs.map(slug=>({slug,stage:'published'})));
+      return Response.json({recipes:slugs.map((slug,i)=>({slug,title:published[i]?.content.title || getRecipeBySlug(slug)?.title}))}, {headers:{'Cache-Control':'no-store'}});
+    }
+    if (!getRecipeBySlug(slug)) return Response.json({error:'Unknown recipe'}, {status:404});
+    const [draft,published] = await readAdminRevisions([{slug,stage:'draft'},{slug,stage:'published'}]);
+    const initial = initialContent(slug);
+    const withTitle = (item: Revision | null) => item ? { ...item, content: { ...item.content, title: item.content.title || initial.title } } : null;
+    return Response.json({draft:withTitle(draft),published:withTitle(published),initial}, {headers:{'Cache-Control':'no-store'}});
+  } catch {
+    return Response.json({error:'Unable to load saved recipes from storage. Your recipes have not changed. Retry loading shortly.'}, {status:503,headers:{'Cache-Control':'no-store'}});
   }
-  if (!getRecipeBySlug(slug)) return Response.json({error:'Unknown recipe'}, {status:404});
-  const [draft,published] = await Promise.all([kv.get<Revision>(key(slug,'draft')),kv.get<Revision>(key(slug,'published'))]);
-  const initial = initialContent(slug);
-  const withTitle = (item: Revision | null) => item ? { ...item, content: { ...item.content, title: item.content.title || initial.title } } : null;
-  return Response.json({draft:withTitle(draft),published:withTitle(published),initial}, {headers:{'Cache-Control':'no-store'}});
 }
 export async function POST(req: Request) {
   const denied = authorize(req,true); if (denied) return denied;

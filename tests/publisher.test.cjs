@@ -43,7 +43,7 @@ test('draft stays separate; stale saves and stale publish requests conflict',asy
  const base={title:'Dal Curry',ingredients:['Lentils'],instructions:['Cook'],image:'',video:''};
  const content=load('src/lib/publisher/content.ts',{'@vercel/kv':{kv},'@/lib/recipes':{getAllRecipeSlugs:()=>['dal'],getRecipeBySlug:s=>s==='dal'?base:null},'@/lib/recipeDepth':{getRecipeDepth:()=>null}});
  process.env.KV_REST_API_URL='https://test';process.env.KV_REST_API_TOKEN='test';
- const routes=load('src/app/api/admin/publisher/route.ts',{'@vercel/kv':{kv},'@/lib/recipes':{getAllRecipeSlugs:()=>['dal'],getRecipeBySlug:s=>s==='dal'?base:null},'@/lib/publisher/auth':{authorize:()=>null},'@/lib/publisher/content':content});
+ const routes=load('src/app/api/admin/publisher/route.ts',{'@/lib/publisher/adminStorage':{},'@vercel/kv':{kv},'@/lib/recipes':{getAllRecipeSlugs:()=>['dal'],getRecipeBySlug:s=>s==='dal'?base:null},'@/lib/publisher/auth':{authorize:()=>null},'@/lib/publisher/content':content});
  const post=body=>routes.POST(new Request('https://test/api/admin/publisher',{method:'POST',body:JSON.stringify(body)}));
  const first=await post({slug:'dal',action:'draft',content:base,revision:''});assert.equal(first.status,200);const saved=await first.json();
  assert.equal(records.has(content.key('dal','published')),false);
@@ -157,7 +157,7 @@ test('catalogue uses one batch, preserves filtering/order, and isolates malforme
 test('successful publish requests stale-while-revalidate; conflicts and drafts never invalidate',async()=>{
  let ok=1,invalidations=[],cacheFails=false;
  const base={title:'Dal',ingredients:['Lentils'],instructions:['Cook'],image:'',video:''};
- const routes=load('src/app/api/admin/publisher/route.ts',{'@vercel/kv':{kv:{eval:async()=>ok}},'next/cache':{revalidateTag:(...args)=>{invalidations.push(args);if(cacheFails)throw Error('cache unavailable');}},'@/lib/recipes':{getRecipeBySlug:()=>base},'@/lib/publisher/auth':{authorize:()=>null},'@/lib/publisher/content':{configured:()=>true,key:()=>'',validate:()=>base,initialContent:()=>base,PUBLISHED_RECIPES_TAG:'public-test'}},{console:{error:()=>{}}});
+ const routes=load('src/app/api/admin/publisher/route.ts',{'@/lib/publisher/adminStorage':{},'@vercel/kv':{kv:{eval:async()=>ok}},'next/cache':{revalidateTag:(...args)=>{invalidations.push(args);if(cacheFails)throw Error('cache unavailable');}},'@/lib/recipes':{getRecipeBySlug:()=>base},'@/lib/publisher/auth':{authorize:()=>null},'@/lib/publisher/content':{configured:()=>true,key:()=>'',validate:()=>base,initialContent:()=>base,PUBLISHED_RECIPES_TAG:'public-test'}},{console:{error:()=>{}}});
  const post=action=>routes.POST(new Request('https://test/api/admin/publisher',{method:'POST',body:JSON.stringify({slug:'dal',action,content:base,revision:'r'})}));
  assert.equal((await post('draft')).status,200);assert.equal(invalidations.length,0);
  ok=0;assert.equal((await post('publish')).status,409);assert.equal(invalidations.length,0);
