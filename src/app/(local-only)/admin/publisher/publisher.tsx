@@ -12,16 +12,6 @@ import type { Content, Revision } from '@/lib/publisher/content';
 export default function Publisher() {
   const [activeTab,setActiveTab]=useState<'details'|'media'|'ingredients'|'instructions'>('details');
   const uploadController=useRef<AbortController|null>(null);
-  const [dishReference,setDishReference]=useState<File|null>(null);
-  const [combinedReference,setCombinedReference]=useState<File|null>(null);
-  const [sheetPreview,setSheetPreview]=useState('');
-  const [sheetWorking,setSheetWorking]=useState(false);
-  useEffect(()=>{if(!combinedReference){setSheetPreview('');return;}const url=URL.createObjectURL(combinedReference);setSheetPreview(url);return()=>URL.revokeObjectURL(url);},[combinedReference]);
-  const [recraftPreview,setRecraftPreview]=useState('');
-  const [recraftWorking,setRecraftWorking]=useState(false);
-  const [dishPreview,setDishPreview]=useState('');
-  const photoPrompt='Use the existing website hero photograph as the setting. Replace only the food with the actual finished dish shown in the second reference photograph. Preserve the cookware, camera angle, background and lighting. Keep the dish faithful to the real cooked food; do not invent ingredients.';
-  useEffect(()=>{if(!dishReference){setDishPreview('');return;}const url=URL.createObjectURL(dishReference);setDishPreview(url);return()=>URL.revokeObjectURL(url);},[dishReference]);
   const [transfer,setTransfer]=useState<{name:string;size:number;loaded:number;percentage:number;phase:string}|null>(null);
   const [recipes,setRecipes]=useState<{slug:string;title:string;archived?:boolean}[]>([]);
   const [recipeSearch,setRecipeSearch]=useState('');
@@ -96,7 +86,7 @@ export default function Publisher() {
   async function select(value:string) {
     if(dirty && !confirm('Discard unsaved changes?')) return;
     if(!value){setContent(undefined);setSlug('');setDirty(false);try{sessionStorage.removeItem(RECOVERY_KEY);}catch{}return;}
-    setDishReference(null);setCombinedReference(null);setRecraftPreview('');setBusy(true);setContent(undefined);setSlug(value);setMessage('');setPreview(false);setTransfer(null);setPublication(null);
+    setBusy(true);setContent(undefined);setSlug(value);setMessage('');setPreview(false);setTransfer(null);setPublication(null);
     try {const d=await api(`/api/admin/publisher?slug=${encodeURIComponent(value)}`);setContent(d.draft?.content || d.published?.content || d.initial);setRevision(d.draft?.revision || '');setDirty(false);if(d.published?.revision&&d.published.revision===d.draft?.revision)setPublication({state:'pending',message:'Published update found. Checking the live website automatically…'});}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   }
   function change(next:Content) {setContent(next);setDirty(true);setPreview(false);setPublication(null);}
@@ -133,56 +123,6 @@ export default function Publisher() {
       const updated=await api('/api/admin/publisher',{slug,action:'draft',content:next,revision:saved.revision});setRevision(updated.revision);setDirty(false);
       setTransfer({name:file.name,size:file.size,loaded:file.size,percentage:100,phase:'done'});setMessage('Upload complete and draft saved. Preview it before publishing.');
     }catch(e){setTransfer(t=>t?{...t,phase:uploaded?'save-failed':controller.signal.aborted?'cancelled':'failed'}:null);setMessage(uploaded?`The file uploaded, but saving the draft failed: ${(e as Error).message} Use Save draft to retry without uploading again.`:controller.signal.aborted?'Upload cancelled. Your recipe draft is safe.':`${(e as Error).message} Your edits are kept. You can select the file again to retry.`);}finally{uploadController.current=null;setBusy(false);}
-  }
-  async function prepareRecraftSheet() {
-    if (!content?.image || !dishReference || sheetWorking) return;
-    setSheetWorking(true);setCombinedReference(null);setRecraftPreview('');setMessage('Preparing a combined reference from the existing hero and your dish…');
-    const dishUrl=URL.createObjectURL(dishReference);
-    const load=(url:string)=>new Promise<HTMLImageElement>((resolve,reject)=>{
-      const img=new window.Image();img.crossOrigin='anonymous';
-      img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('Unable to read a reference image. If the hero is hosted elsewhere, its image server may block cross-origin access.'));img.src=url;
-    });
-    try {
-      const [hero,dish]=await Promise.all([load(new URL(content.image,window.location.href).href),load(dishUrl)]);
-      const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=768;
-      const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Image canvas is unavailable.');
-      ctx.fillStyle='#ffffff';ctx.fillRect(0,0,2048,768);
-      const draw=(img:HTMLImageElement,x:number)=>{
-        const scale=Math.min(1024/img.naturalWidth,768/img.naturalHeight);
-        const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
-        ctx.drawImage(img,x+(1024-w)/2,(768-h)/2,w,h);
-      };
-      draw(hero,0);draw(dish,1024);
-      const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Unable to export combined reference.')),'image/jpeg',0.9));
-      const file=new File([blob],`${slug || 'recipe'}-combined-reference.jpg`,{type:'image/jpeg'});
-      checkUpload(file,'image');setCombinedReference(file);setMessage('Combined reference prepared locally. Review it below before deciding whether to spend API credits.');
-    } catch(e){setMessage((e as Error).message);} finally{URL.revokeObjectURL(dishUrl);setSheetWorking(false);}
-  }
-  async function testRecraft() {
-    if (!combinedReference || recraftWorking || sheetWorking) return;
-    if (!confirm('Send ONE paid image-to-image request using your Recraft API balance? The result may differ from Studio Auto. No automatic retries or hero-image changes will occur.')) return;
-    setRecraftWorking(true);setRecraftPreview('');setMessage('Sending one paid Recraft API test. Please wait…');
-    try {
-      const body=new FormData();body.set('reference',combinedReference);body.set('confirmed','yes');
-      const res=await fetch('/api/admin/publisher/recraft-test',{method:'POST',body,cache:'no-store'});
-      const data=await res.json();
-      if(!res.ok)throw new Error(data.error || 'Recraft test failed. Check API usage before retrying.');
-      setRecraftPreview(data.url);setMessage('Recraft API test completed. Review the result below. Your existing hero image is unchanged.');
-    } catch(e) {setMessage((e as Error).message);} finally {setRecraftWorking(false);}
-  }
-  async function downloadRecraft(part:'full'|'left'|'right') {
-    if(!recraftPreview)return;
-    try {
-      const img=await new Promise<HTMLImageElement>((resolve,reject)=>{const i=new window.Image();i.onload=()=>resolve(i);i.onerror=()=>reject(new Error('Could not load the generated image.'));i.src=recraftPreview;});
-      const canvas=document.createElement('canvas');
-      const half=Math.floor(img.naturalWidth/2);
-      canvas.width=part==='full'?img.naturalWidth:part==='left'?half:img.naturalWidth-half;
-      canvas.height=img.naturalHeight;
-      const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Image processing is unavailable.');
-      ctx.drawImage(img,part==='right'?half:0,0,canvas.width,canvas.height,0,0,canvas.width,canvas.height);
-      const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Unable to prepare download.')),'image/png'));
-      const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`${slug||'recipe'}-recraft-${part}.png`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    }catch(e){setMessage((e as Error).message);}
   }
   async function reloadSaved() {
     if(dirty&&!confirm('Discard local edits and load the saved draft?'))return;
@@ -246,33 +186,7 @@ export default function Publisher() {
               <div className={styles.mediaCard}><div className={styles.mediaVisual}>{content.image?<Image src={content.image} alt={`${title} current hero`} width={720} height={480} unoptimized/>:<div className={styles.mediaPlaceholder}><ImagePlus size={36}/><span>Your dish takes centre stage</span></div>}<span className={styles.mediaTag}><ImagePlus size={12}/> HERO IMAGE</span></div><div className={styles.mediaDetails}><h4>The cover photo</h4><p>The main image on your recipe page.</p><label className={styles.uploadButton}><ImagePlus size={16}/>{content.image?'Change photo':'Add a photo'}<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload hero image" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void media(file,'image');}}/></label><small>JPG, PNG or WebP · up to 10 MB</small></div></div>
               <div className={styles.mediaCard}><div className={styles.mediaVisual}>{content.video?<OpeningFrameVideo src={content.video} label="Current recipe video"/>:<div className={styles.mediaPlaceholder}><Film size={36}/><span>A front-row seat in your kitchen</span><small>No video added yet</small></div>}<span className={styles.mediaTag}><Film size={12}/> COOKING VIDEO</span></div><div className={styles.mediaDetails}><div className={styles.mediaTitle}><h4>{content.video?'The cooking video':'Bring the recipe to life'}</h4>{content.video&&<button className={styles.iconButton} aria-label="Remove recipe video" onClick={()=>change({...content,video:''})}><Trash2 size={15}/></button>}</div><p>{content.video?'Your full cooking video, ready to watch.':'Add your finished video to this recipe page.'}</p><label className={styles.uploadButton}><CloudUpload size={16}/>{content.video?'Replace video':'Upload video'}<input type="file" accept="video/mp4,.mp4" aria-label="Upload finished cooking video" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void media(file,'video');}}/></label><small>Finished MP4 · up to {VIDEO_LIMIT_LABEL}</small></div></div>
             </div>
-            <div className={styles.mediaCard} style={{marginTop:20,padding:20}}>
-              <div className={styles.mediaDetails}>
-                <h4>AI hero photo · reference workspace</h4>
-                <p>Keep your existing website setting, but show the dish you actually cooked. Your original hero remains unchanged until you approve and upload a replacement.</p>
-                <label className={styles.uploadButton}><ImagePlus size={16}/>Choose actual finished dish
-                  <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose actual finished dish reference" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file){try{checkUpload(file,'image');setDishReference(file);setCombinedReference(null);setRecraftPreview('');}catch(err){setMessage((err as Error).message);}}}}/>
-                </label>
-                {dishPreview&&<img src={dishPreview} alt="Your actual finished dish reference" style={{width:'100%',maxWidth:360,height:'auto',borderRadius:12,marginTop:12}}/>}
-                <p><strong>Editing instruction</strong></p>
-                <p>{photoPrompt}</p>
-                <button type="button" className={styles.uploadButton} onClick={()=>navigator.clipboard.writeText(photoPrompt).then(()=>setMessage('Image-editing instruction copied.')).catch(()=>setMessage('Could not copy the instruction.'))}>Copy editing instruction</button>
-                <div style={{marginTop:16,padding:16,border:'1px solid currentColor',borderRadius:12}}>
-                  <h4>Experimental Recraft API test</h4>
-                  <p>The current hero photograph and your uploaded actual dish are automatically combined into one reference sheet. Review it before sending a paid API request.</p>
-                  <button type="button" className={styles.uploadButton} disabled={!content.image||!dishReference||sheetWorking||recraftWorking||busy} onClick={()=>void prepareRecraftSheet()}>{sheetWorking?'Preparing…':'Prepare reference automatically (free)'}</button>
-                  {!content.image&&<p><small>Add a hero photograph above first.</small></p>}
-                  {!dishReference&&<p><small>Choose your actual finished dish above first.</small></p>}
-                  {sheetPreview&&<div><p><strong>Combined reference preview — no API credits used</strong></p><img src={sheetPreview} alt="Combined reference: existing hero on the left and actual dish on the right" style={{width:'100%',maxWidth:680,height:'auto',borderRadius:12}}/><p><small>Left: current hero · Right: actual dish</small></p></div>}
-                  <p><small>One request per click after confirmation. API billing applies; the precise cost is not known in advance. No automatic retries, publishing, or replacement.</small></p>
-                  <button type="button" className={styles.uploadButton} disabled={!combinedReference||recraftWorking||busy} onClick={()=>void testRecraft()}>{recraftWorking?'Generating…':'Test Recraft API (paid)'}</button>
-                  {recraftPreview&&<div><p><strong>Generated preview — original unchanged</strong></p><img src={recraftPreview} alt="Experimental Recraft API result" style={{width:'100%',maxWidth:520,height:'auto',borderRadius:12}}/><p>Download the complete generated image, or extract the left or right half if Recraft produced two panels.</p><div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button type="button" className={styles.uploadButton} onClick={()=>void downloadRecraft('full')}>Download single image</button><button type="button" className={styles.uploadButton} onClick={()=>void downloadRecraft('left')}>Download left half</button><button type="button" className={styles.uploadButton} onClick={()=>void downloadRecraft('right')}>Download right half</button></div><p><small>Left/right downloads crop the image into separate files; they do not regenerate the food or remove unwanted objects. Only use Change photo above if you approve the result.</small></p></div>}
-                </div>
-                <p><small>Studio Auto's two-image editing is not available through this standard API endpoint. This test uses one combined reference image.</small></p>
-                <a href="https://www.recraft.ai/" target="_blank" rel="noopener noreferrer">Open Recraft Studio ↗</a>
-                <p><small>When you have the result, use Change photo above. The publisher saves it privately as a draft for your approval.</small></p>
-              </div>
-            </div><div className={styles.tip}><Leaf size={18}/><p>Already happy with the recipe? You can add just a video and leave everything else as it is.</p></div>
+            <div className={styles.tip}><Leaf size={18}/><p>Already happy with the recipe? You can add just a video and leave everything else as it is.</p></div>
           </>:<>
             <div className={styles.sectionIntro}><div><h3>{activeTab==='ingredients'?'Every ingredient, just right':'A method that’s easy to follow'}</h3><p>{activeTab==='ingredients'?'Include the quantity, ingredient and any preparation notes.':'Keep each cooking step clear and in the order your readers need.'}</p></div><span className={styles.count}>{content[activeTab].length} {activeTab==='ingredients'?'ingredients':'steps'}</span></div>
             <div className={styles.rows}>{content[activeTab].map((line,i)=><div className={styles.editRow} key={i}><span className={styles.rowNumber}>{String(i+1).padStart(2,'0')}</span><textarea rows={activeTab==='instructions'?3:1} aria-label={`${activeTab} ${i+1}`} value={line} placeholder={activeTab==='ingredients'?'e.g. 1 tsp ground cumin':'Describe this cooking step…'} onChange={e=>change({...content,[activeTab]:content[activeTab].map((s,j)=>j===i?e.target.value:s)})}/><button className={styles.iconButton} aria-label={`Remove ${activeTab==='ingredients'?'ingredient':'step'} ${i+1}`} onClick={()=>change({...content,[activeTab]:content[activeTab].filter((_,j)=>j!==i)})}><Trash2 size={16}/></button></div>)}</div><button className={styles.addButton} onClick={()=>change({...content,[activeTab]:[...content[activeTab],'']})}><Plus size={16}/>Add {activeTab==='ingredients'?'ingredient':'step'}</button>
