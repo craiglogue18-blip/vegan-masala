@@ -1,9 +1,10 @@
 import { getPublicRecipes } from "@/lib/recipes";
+import { publishedRecipes } from "@/lib/publisher/content";
 
 import MealPlanner, { type PlannerView } from "./MealPlanner";
 
-export default function PlannerPage({ view }: { view: PlannerView }) {
-  const recipes = getPublicRecipes().map((recipe) => ({
+export default async function PlannerPage({ view }: { view: PlannerView }) {
+  const recipes = (await publishedRecipes(getPublicRecipes())).map((recipe) => ({
     slug: recipe.slug,
     title: recipe.title,
     description: recipe.description,

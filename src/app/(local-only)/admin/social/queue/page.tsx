@@ -197,6 +197,11 @@ export default function SocialQueuePage() {
   const [queueCaption, setQueueCaption] = useState("");
 
   const [queueItems, setQueueItems] = useState<QueueItem[]>([]);
+  const [queueReadFailed, setQueueReadFailed] = useState(false);
+  const [awaitingOnly, setAwaitingOnly] = useState(false);
+  const [rescheduleId, setRescheduleId] = useState("");
+  const [newSchedule, setNewSchedule] = useState("");
+  const [scheduleError, setScheduleError] = useState("");
   const [availableSlugs, setAvailableSlugs] = useState<SlugOption[]>([]);
   const [boards, setBoards] = useState<PinterestBoard[]>([]);
   const [platformHealth, setPlatformHealth] = useState<PlatformHealth>({});
@@ -214,6 +219,13 @@ export default function SocialQueuePage() {
   const [debugResponse, setDebugResponse] = useState("");
   const [showDebug, setShowDebug] = useState(false);
   const [failedRegenerationIds, setFailedRegenerationIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const applyView = () => setAwaitingOnly(new URLSearchParams(window.location.search).get("view") === "review");
+    applyView();
+    window.addEventListener("popstate", applyView);
+    return () => window.removeEventListener("popstate", applyView);
+  }, []);
 
   const draftHydrated = useAutosavedAdminDraft(
     "publishing-composer",
@@ -362,9 +374,11 @@ export default function SocialQueuePage() {
         cache: "no-store",
       });
       const data = await res.json();
-      setQueueItems(Array.isArray(data.items) ? data.items : []);
+      if (!res.ok || !Array.isArray(data.items)) throw new Error("Queue unavailable");
+      setQueueItems(data.items);
+      setQueueReadFailed(false);
     } catch {
-      setQueueItems([]);
+      setQueueReadFailed(true);
     }
   }
 
@@ -833,6 +847,31 @@ export default function SocialQueuePage() {
     }
   }
 
+  async function saveSchedule(item: QueueItem) {
+    setScheduleError("");
+    const date = new Date(newSchedule);
+    if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) {
+      setScheduleError("Choose a date and time in the future.");
+      return;
+    }
+    setItemActionLoadingId(item.id);
+    try {
+      const response = await fetch("/api/admin/social/queue", {
+        method: "PATCH",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id: item.id, action: "reschedule", scheduledFor: date.toISOString()}),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Could not reschedule the post.");
+      setRescheduleId("");
+      await loadQueue();
+    } catch (error) {
+      setScheduleError((error as Error).message);
+    } finally {
+      setItemActionLoadingId(null);
+    }
+  }
+
   async function itemAction(
     id: string,
     action: "post-now" | "retry" | "delete" | "approve" | "hold"
@@ -842,6 +881,9 @@ export default function SocialQueuePage() {
 
     try {
       if (action === "approve" || action === "hold") {
+        const item = queueItems.find(post => post.id === id);
+        if (action === "approve" && item && new Date(item.scheduledFor).getTime() <= Date.now()
+          && !confirm("The scheduled time has passed. Approving makes this post eligible to publish on the next queue run. Approve it now?")) return;
         const res = await fetch("/api/admin/social/queue", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -1209,6 +1251,11 @@ export default function SocialQueuePage() {
             ) : null}
 
             <div className="mt-4 flex flex-wrap gap-2">
+              {item.status === "queued" && <button type="button" disabled={busy} className="rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold text-white" onClick={() => {
+                setRescheduleId(item.id);
+                setNewSchedule(formatDateTimeLocal(new Date(Math.max(Date.parse(item.scheduledFor), Date.now() + 3600000))));
+                setScheduleError("");
+              }}>Change date and time</button>}
               {item.status === "queued" && item.requiresApproval ? (
                 <button
                   type="button"
@@ -1216,7 +1263,7 @@ export default function SocialQueuePage() {
                   onClick={() => itemAction(item.id, "approve")}
                   className="rounded-lg bg-[var(--brand-gold)] px-3 py-2 text-xs font-bold text-black disabled:opacity-50"
                 >
-                  {busy ? "Working..." : "Approve scheduled post"}
+                  {busy ? "Working..." : new Date(item.scheduledFor).getTime() <= Date.now() ? "Approve overdue post" : "Approve scheduled post"}
                 </button>
               ) : null}
 
@@ -1286,6 +1333,17 @@ export default function SocialQueuePage() {
                 </button>
               )}
             </div>
+            {rescheduleId === item.id && (
+              <form className="mt-4 flex flex-wrap items-end gap-3 rounded-lg border border-white/15 p-3" onSubmit={event => {event.preventDefault(); void saveSchedule(item);}}>
+                <label className="grid gap-1 text-sm text-white">
+                  New date and time (local time)
+                  <input type="datetime-local" required value={newSchedule} onChange={event => setNewSchedule(event.target.value)} className="rounded border border-white/20 bg-black/35 p-2 [color-scheme:dark]" />
+                </label>
+                <button type="submit" disabled={busy} className="rounded bg-[var(--brand-gold)] px-3 py-2 text-sm font-bold text-black">Save date</button>
+                <button type="button" disabled={busy} onClick={() => setRescheduleId("")} className="px-3 py-2 text-sm text-white">Cancel</button>
+                {scheduleError && <p role="alert" className="w-full text-sm text-red-300">{scheduleError}</p>}
+              </form>
+            )}
           </div>
         </div>
       </div>
@@ -1320,6 +1378,10 @@ export default function SocialQueuePage() {
 
   return (
     <main className="mx-auto max-w-7xl px-6 py-10">
+      {queueReadFailed && <div role="alert" className="mb-5 rounded-xl border border-amber-400/40 p-4 text-amber-200">
+        The live queue could not be loaded. Any posts shown may be out of date.
+        <button type="button" onClick={() => void refresh()} className="ml-3 font-bold underline">Try again</button>
+      </div>}
       <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8">
         <div className="text-xs uppercase tracking-[0.2em] text-[var(--brand-gold)]/70">
           Admin
@@ -1407,7 +1469,7 @@ export default function SocialQueuePage() {
               <p className="mt-3 truncate font-bold text-white/80">{item.title || item.slug}</p>
               <p className="mt-1 text-xs text-white/35">{new Date(item.scheduledFor).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })} · {item.requiresApproval ? "Awaiting approval" : "Approved"}</p>
             </article>
-          )) : <p className="col-span-full rounded-2xl border border-dashed border-white/10 p-8 text-center text-sm text-white/40">Nothing is currently scheduled.</p>}
+          )) : <p className="col-span-full rounded-2xl border border-dashed border-white/10 p-8 text-center text-sm text-white/40">{queueReadFailed ? "Schedule unavailable." : "Nothing is currently scheduled."}</p>}
         </div>
       </section>
 
@@ -1776,19 +1838,22 @@ export default function SocialQueuePage() {
           <section id="publishing-queue" className="scroll-mt-32 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8">
             <div className="flex items-center justify-between gap-4">
               <h2 className="text-xl font-bold text-[var(--brand-gold)]">
-                Queued
+                {awaitingOnly ? "Awaiting approval" : "Queued"}
               </h2>
               <span className="rounded-full border border-yellow-500/40 bg-yellow-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-yellow-300">
-                {queuedItems.length}
+                {queuedItems.filter(item => !awaitingOnly || item.requiresApproval).length}
               </span>
             </div>
 
+            <button type="button" aria-pressed={awaitingOnly} onClick={() => setAwaitingOnly(value => !value)} className="mt-3 rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-[var(--brand-gold)]">
+              {awaitingOnly ? "Show all queued posts" : "Show posts awaiting approval"}
+            </button>
             <div className="mt-5 space-y-4">
-              {queuedItems.length ? (
-                queuedItems.map((item) => renderItemCard(item))
+              {queuedItems.some(item => !awaitingOnly || item.requiresApproval) ? (
+                queuedItems.filter(item => !awaitingOnly || item.requiresApproval).map((item) => renderItemCard(item))
               ) : (
                 <div className="rounded-xl border border-[var(--border)] bg-black/20 px-4 py-10 text-center text-sm text-[var(--text-soft)]">
-                  No queued items.
+                  {queueReadFailed ? "Queue unavailable." : awaitingOnly ? "No posts awaiting approval." : "No queued items."}
                 </div>
               )}
             </div>

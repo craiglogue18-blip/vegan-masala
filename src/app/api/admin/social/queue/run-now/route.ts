@@ -2,6 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { getRecipeBySlug } from "@/lib/recipes";
+import { configured as publisherConfigured } from "@/lib/publisher/content";
+import { readAdminRevisions } from "@/lib/publisher/adminStorage";
 
 import {
   dueQueueItems,
@@ -167,6 +170,9 @@ export async function POST(req: Request) {
     if (itemId && (!selected || selected.status !== "queued")) {
       return NextResponse.json({ ok: false, error: "Queued item not found" }, { status: 404 });
     }
+    if (selected?.requiresApproval) {
+      return NextResponse.json({ok:false,error:"Approve the post before publishing."}, {status:409});
+    }
     if (selected?.platform === "tiktok" && body?.confirmTikTok !== true) {
       return NextResponse.json({ ok: false, error: "TikTok publishing requires explicit approval" }, { status: 400 });
     }
@@ -186,6 +192,13 @@ export async function POST(req: Request) {
       const attemptedAt = new Date().toISOString();
 
       try {
+        const destination = new URL(item.url || "/", getSiteBase());
+        const recipeMatch = destination.pathname.match(/^\/recipes\/([a-z0-9-]+)\/?$/i);
+        if (publisherConfigured() && ["vegan-masala.com", "www.vegan-masala.com", new URL(getSiteBase()).hostname].includes(destination.hostname)
+          && recipeMatch && getRecipeBySlug(recipeMatch[1])) {
+          const [publication] = await readAdminRevisions([{slug:recipeMatch[1],stage:"published"}]);
+          if (publication?.archived) throw new Error("Recipe is archived. Restore the recipe or remove this social post.");
+        }
         if (item.platform === "pinterest") {
           const sourceUrl = item.publishImageUrl || item.imageUrl || "";
           const preflight = validateSocialPublishPreflight({

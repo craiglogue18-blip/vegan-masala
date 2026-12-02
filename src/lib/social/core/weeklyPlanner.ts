@@ -7,6 +7,9 @@ import { buildRecipeVideo } from "../video/buildRecipeVideo";
 import { getSocialCopyForSlug } from "./socialCopy";
 import { tikTokPublishingConfigured } from "../publishers/publishTikTok";
 import { youtubePublishingConfigured } from "../publishers/publishYouTube";
+import { getPinterestAccessToken } from "./pinterestPost";
+import { configured as publisherConfigured } from "@/lib/publisher/content";
+import { readAdminRevisions } from "@/lib/publisher/adminStorage";
 
 const PLATFORM_TIMES: Record<QueuePlatform, { hour: number; minute: number }> = {
   pinterest: { hour: 9, minute: 15 },
@@ -66,11 +69,33 @@ function scheduleFor(date: string, platform: QueuePlatform, pinterestTimeIndex =
   return `${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`;
 }
 
-function contentCandidates(): ContentCandidate[] {
-  return allContent().map((item) => {
+async function contentCandidates(): Promise<ContentCandidate[]> {
+  const candidates = allContent().map((item) => {
     const slug = slugFromFile(item.file);
     return { slug, title: titleFromSlug(slug), type: item.type };
   });
+  if (!publisherConfigured()) return candidates;
+  const recipes = candidates.filter(item => item.type === "recipe");
+  const revisions = await readAdminRevisions(recipes.map(({slug}) => ({slug, stage:"published"})));
+  const archived = new Set(recipes.filter((_, index) => revisions[index]?.archived).map(item => item.slug));
+  return candidates.filter(item => item.type !== "recipe" || !archived.has(item.slug));
+}
+
+async function findPinterestBoards() {
+  try {
+    const token = await getPinterestAccessToken();
+    if (!token) return [];
+    const response = await fetch("https://api.pinterest.com/v5/boards?page_size=250", {
+      headers: {Authorization: `Bearer ${token}`},
+      cache: "no-store",
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return Array.isArray(data.items) ? data.items as {id:string;name:string}[] : [];
+  } catch {
+    return [];
+  }
 }
 
 function lastUseBySlug(items: QueueItem[]) {
@@ -138,14 +163,17 @@ export async function planWeeklySocialPosts(options?: {
   const now = options?.now || new Date();
   const monday = nextPlanningWeek(now);
   const items = await allQueueItems();
-  const candidates = contentCandidates();
+  const candidates = await contentCandidates();
   const excluded = new Set<string>();
 
   const defaultBoard = options?.pinterestBoardId || process.env.PINTEREST_BOARD_ID?.trim() || "";
+  const configuredRecipeBoard = options?.pinterestRecipeBoardId || process.env.PINTEREST_RECIPE_BOARD_ID?.trim();
+  const configuredGuideBoard = options?.pinterestGuideBoardId || process.env.PINTEREST_GUIDE_BOARD_ID?.trim();
+  const boards = configuredRecipeBoard && configuredGuideBoard ? [] : await findPinterestBoards();
   const recipeBoard =
-    options?.pinterestRecipeBoardId || process.env.PINTEREST_RECIPE_BOARD_ID?.trim() || defaultBoard;
+    configuredRecipeBoard || boards.find(board => board.name?.trim().toLowerCase() === "vegan indian recipes")?.id || defaultBoard;
   const guideBoard =
-    options?.pinterestGuideBoardId || process.env.PINTEREST_GUIDE_BOARD_ID?.trim() || defaultBoard;
+    configuredGuideBoard || boards.find(board => board.name?.trim().toLowerCase() === "indian cooking guides")?.id;
 
   const [tiktokConnected, youtubeConnected] = await Promise.all([
     tikTokPublishingConfigured(),
@@ -170,7 +198,8 @@ export async function planWeeklySocialPosts(options?: {
       if (!chosen) continue;
       excluded.add(chosen.slug);
 
-      const platforms: QueuePlatform[] = defaultBoard ? ["pinterest"] : [];
+      const board = (chosen.type === "guide" ? guideBoard : recipeBoard) || "";
+      const platforms: QueuePlatform[] = board ? ["pinterest"] : [];
       // The recipe-led item is the day's strongest cross-platform candidate.
       if (pinterestTimeIndex === 1 && FACEBOOK_REEL_DAYS.has(day)) platforms.push("facebook");
       if (pinterestTimeIndex === 1 && CROSS_POST_DAYS.has(day)) {
@@ -184,7 +213,7 @@ export async function planWeeklySocialPosts(options?: {
         date: dateString,
         day,
         pinterestTimeIndex,
-        board: chosen.type === "guide" ? guideBoard : recipeBoard,
+        board,
         platforms,
         existingPlatforms: existing
           .filter((item) => item.slug === chosen.slug)
@@ -194,13 +223,8 @@ export async function planWeeklySocialPosts(options?: {
   }
 
   const warnings: string[] = [];
-  if (!defaultBoard) warnings.push("Pinterest skipped because PINTEREST_BOARD_ID is not configured");
-  if (defaultBoard && !process.env.PINTEREST_RECIPE_BOARD_ID) {
-    warnings.push("Recipe Pins use the default board until PINTEREST_RECIPE_BOARD_ID is configured");
-  }
-  if (defaultBoard && !process.env.PINTEREST_GUIDE_BOARD_ID) {
-    warnings.push("Guide Pins use the default board until PINTEREST_GUIDE_BOARD_ID is configured");
-  }
+  if (!recipeBoard) warnings.push("Recipe Pins skipped. Check the Pinterest connection and recipe board.");
+  if (!guideBoard) warnings.push("Guide Pins skipped. Check the Pinterest connection and Indian Cooking Guides board.");
   if (!tiktokConnected) warnings.push("TikTok skipped until an approved Direct Post connection is configured");
   if (!youtubeConnected) warnings.push("YouTube skipped until OAuth upload credentials are configured");
 
@@ -217,21 +241,40 @@ export async function planWeeklySocialPosts(options?: {
   }
 
   let created = 0;
-  for (const slot of slots) {
+  // Save image Pins first, independently of the more expensive video renders.
+  const work = [true, false].flatMap(pinterest => slots.map(slot => ({slot, pinterest})));
+  for (const {slot, pinterest} of work) {
     const missing = slot.platforms.filter(
-      (platform) => !slot.existingPlatforms.includes(platform)
+      (platform) => (platform === "pinterest") === pinterest && !slot.existingPlatforms.includes(platform)
     );
     if (!missing.length) continue;
+    try {
+      await queueSlot(slot, missing, options?.requiresApproval ?? true, () => { created++; });
+    } catch (error) {
+      console.error("[weekly planner] Asset or queue error", {slug:slot.slug, platforms:missing, error});
+      warnings.push(`${slot.title} (${missing.join(", ")}) could not be completed. Check the queue before retrying.`);
+    }
+  }
 
+  return {
+    dryRun: false,
+    created,
+    pinterestCount: slots.filter((slot) => slot.platforms.includes("pinterest")).length,
+    uniqueContentCount: new Set(slots.map((slot) => slot.slug)).size,
+    slots,
+    warnings,
+  };
+}
+
+async function queueSlot(slot: WeeklySlot, missing: QueuePlatform[], requiresApproval: boolean, onQueued: () => void) {
     const pinterestAsset = missing.includes("pinterest")
       ? await generatePinterestBySlug(slot.slug)
       : null;
     const pinterestUrl = String(pinterestAsset?.image || "");
-    const needsVideo = missing.some((platform) =>
-      ["instagram", "facebook", "tiktok", "youtube"].includes(platform)
-    );
+    const needsVideo = missing.some(platform => platform !== "pinterest");
     const videoAsset = needsVideo ? await buildRecipeVideo(slot.slug) : null;
     const videoUrl = String(videoAsset?.video || "");
+    if (needsVideo ? !videoUrl : !pinterestUrl) throw new Error("No publishable media was generated");
     const socialCopy = missing.some((platform) => platform === "tiktok" || platform === "youtube")
       ? await getSocialCopyForSlug(slot.slug)
       : null;
@@ -262,18 +305,8 @@ export async function planWeeklySocialPosts(options?: {
         imageUrl: platform === "pinterest" ? pinterestUrl : "",
         publishImageUrl: platform === "pinterest" ? pinterestUrl : "",
         videoUrl: isVideo ? videoUrl : "",
-        requiresApproval: options?.requiresApproval ?? true,
+        requiresApproval,
       });
-      created++;
+      onQueued();
     }
-  }
-
-  return {
-    dryRun: false,
-    created,
-    pinterestCount: slots.filter((slot) => slot.platforms.includes("pinterest")).length,
-    uniqueContentCount: new Set(slots.map((slot) => slot.slug)).size,
-    slots,
-    warnings,
-  };
 }

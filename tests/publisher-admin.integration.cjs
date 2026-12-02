@@ -25,7 +25,9 @@ async function main() {
         const keys = args.slice(3, 3 + count), values = args.slice(3 + count);
         const previous = records.get(keys[0]);
         if ((previous?.revision || '') !== values[0] || (count === 2 && !previous)) return { result: 0 };
-        records.set(count === 1 ? keys[0] : keys[1], count === 1 ? JSON.parse(values[1]) : previous);
+        if (count === 2 && records.get(keys[1])?.archived) return { result: -1 };
+        if (count === 1 && !values[1]) records.delete(keys[0]);
+        else records.set(count === 1 ? keys[0] : keys[1], count === 1 ? JSON.parse(values[1]) : previous);
         return { result: 1 };
       }
       throw new Error(`Unexpected command: ${args[0]}`);
@@ -107,6 +109,24 @@ async function main() {
     assert.equal(recovered.draft.revision, saved.revision);
     assert.equal(recovered.published.revision, saved.revision);
     console.log('PASS provider failure, malformed draft, five-second timeout and recovery without changing saved revisions');
+
+    for (const path of ['/admin/social', '/admin/social/generate', '/admin/social/video', '/admin/social/campaigns', '/admin/social/queue?view=review', '/admin/social/automation', '/admin/social/inbox', '/admin/social/production', '/admin/social/launch-pack', '/admin/newsletters', '/admin/import']) {
+      assert.equal((await get(path)).status, 200, path);
+    }
+    const publicPage = () => fetch(origin + '/recipes/' + slug, {signal:AbortSignal.timeout(12000)});
+    assert.match(await (await publicPage()).text(), /Disposable local publisher check/);
+    const archived = await post({ action: 'archive', publishedRevision: saved.revision });
+    assert.equal(archived.status, 200);
+    const archivedData = await archived.json();
+    assert.equal((await publicPage()).status, 404, 'archived recipe must disappear at its existing URL');
+    const catalogue = await (await fetch(origin + '/recipes')).text();
+    assert.ok(!catalogue.includes('/recipes/' + slug));
+    assert.equal((await post({ action: 'publish', revision: saved.revision })).status, 409);
+    const restored = await post({ action: 'restore', publishedRevision: archivedData.publishedRevision });
+    assert.equal(restored.status, 200);
+    assert.match(await (await publicPage()).text(), /Disposable local publisher check/);
+    assert.equal(records.get(key('draft')).revision, saved.revision);
+    console.log('PASS admin route smoke check and archive/restore through the public recipe page and catalogue');
   } catch (error) {
     throw new Error(error.message + '\n' + output, { cause: error });
   } finally {

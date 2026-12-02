@@ -123,3 +123,40 @@ test('authorization runs before any storage reads and an empty catalogue does no
   assert.equal((await (await empty.coverage.GET(request())).json()).total, 0);
   assert.deepEqual((await (await empty.publisher.GET(request())).json()).recipes, []);
 });
+
+test('archive and restore retain published content and reject stale visibility commands', async () => {
+  const original = revision({ title: 'Published Dal', video: 'https://legacy.example/dal.mp4' });
+  delete original.content.slug;
+  const draft = revision({ title: 'Unpublished draft' });
+  let current = original;
+  const { publisher, coverage } = setup({
+    mget: async (...keys) => keys.map(key => key.endsWith(':draft') ? draft : current),
+    eval: async (script, keys, [expected, payload]) => {
+      if (keys.length === 2 && current?.archived && script.includes('archived')) return -1;
+      assert.deepEqual(Array.from(keys), ['publisher:v1:dal:published']);
+      if ((current?.revision || '') !== expected) return 0;
+      current = payload ? JSON.parse(payload) : null;
+      return 1;
+    },
+  });
+  const action = (action, publishedRevision) => publisher.POST(new Request(request().url, {
+    method: 'POST',
+    body: JSON.stringify({ action, slug: base.slug, publishedRevision, revision: draft.revision }),
+  }));
+  assert.equal((await action('archive', 'stale')).status, 409);
+  let result = await (await action('archive', original.revision)).json();
+  assert.equal(result.archived, true);
+  assert.deepEqual(current.content, original.content);
+  assert.equal((await (await coverage.GET(request())).json()).total, 0);
+  assert.equal((await action('publish')).status, 409);
+  assert.equal((await action('restore', original.revision)).status, 409);
+  assert.equal((await (await action('restore', result.publishedRevision)).json()).archived, false);
+  assert.deepEqual(current.content, original.content);
+  assert.equal((await (await publisher.GET(request('?slug=dal'))).json()).draft.content.title, draft.content.title);
+
+  current = null;
+  result = await (await action('archive', '')).json();
+  assert.equal(current.archivedFromSource, true);
+  assert.equal((await (await action('restore', result.publishedRevision)).json()).archived, false);
+  assert.equal(current, null);
+});

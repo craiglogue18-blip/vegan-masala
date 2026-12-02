@@ -128,12 +128,12 @@ function guideRelatedRecipeTags(slug: string) {
   return guideRecipeMap[slug] || [];
 }
 
-export default function AdminSeoHealthPage() {
+export default async function AdminSeoHealthPage() {
   const recipes = getAllRecipes();
   const indexableRecipes = recipes.filter(isRecipeReadyForIndex);
   const excludedRecipes = recipes.filter((recipe) => !isRecipeReadyForIndex(recipe));
   const guides = getAllGuides();
-  const sitemapEntries = sitemap();
+  const sitemapEntries = await sitemap();
 
   const recipeCount = recipes.length;
   const guideCount = guides.length;

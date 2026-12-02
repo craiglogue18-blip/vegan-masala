@@ -1,6 +1,64 @@
 "use client";
 
 import { useEffect,useState } from "react";
+import Link from "next/link";
+
+type WeeklyPlan = {
+  dryRun: boolean;
+  created: number;
+  slots: { date: string; title: string; slug: string; platforms: string[]; existingPlatforms: string[] }[];
+  warnings: string[];
+};
+
+function ScheduledWeek() {
+  const [plan, setPlan] = useState<WeeklyPlan | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function run(dryRun: boolean) {
+    setBusy(true);
+    setError("");
+    setPlan(null);
+    try {
+      const response = await fetch("/api/admin/social/weekly-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dryRun }),
+        cache: "no-store",
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.ok) throw new Error(result?.error || "The weekly planner did not finish. Check the queue before retrying.");
+      setPlan(result);
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="mt-6 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6">
+    <h2 className="text-xl font-bold text-[var(--brand-gold)]">Weekly publishing plan</h2>
+    <p className="mt-2 text-sm text-[var(--text-soft)]">Preview the plan used by Monday’s scheduler. Generated posts go to the review queue.</p>
+    <div className="mt-4 flex flex-wrap gap-3 text-sm font-bold">
+      <button type="button" disabled={busy} onClick={() => void run(true)} className="rounded-xl border border-white/20 px-4 py-2 text-white disabled:opacity-50">Preview weekly plan</button>
+      {plan?.dryRun && <button type="button" disabled={busy} onClick={() => void run(false)} className="rounded-xl bg-[var(--brand-gold)] px-4 py-2 text-black">Generate posts for review</button>}
+      <Link href="/admin/social/queue?view=review#publishing-queue" className="rounded-xl px-4 py-2 text-[var(--brand-gold)]">Open review queue</Link>
+    </div>
+    {busy && <p className="mt-3 text-sm text-[var(--text-soft)]" role="status">Working on the weekly plan. Video rendering can take a few minutes.</p>}
+    {error && <p className="mt-3 text-sm text-red-300" role="alert">{error}</p>}
+    {plan && <>
+      {!plan.dryRun && <p className="mt-3 text-sm text-white" role="status">{plan.created} new posts saved for review.</p>}
+      {plan.warnings.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-200">{plan.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>}
+      {plan.dryRun && <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+        {plan.slots.filter(slot => slot.platforms.length > 0).map((slot, index) =>
+          <li key={`${slot.date}:${slot.slug}:${index}`} className="rounded-lg border border-white/10 p-3 text-sm text-white">
+            <span className="text-[var(--brand-gold)]">{slot.date}</span> · {slot.title}
+            <p className="mt-1 text-[var(--text-soft)]">{slot.platforms.map(platform => slot.existingPlatforms.includes(platform) ? `${platform} (already in queue)` : platform).join(", ")}</p>
+          </li>)}
+      </ul>}
+    </>}
+  </section>;
+}
 
 type SlugOption={
 slug:string;
@@ -355,7 +413,7 @@ Admin
 </div>
 
 <h1 className="mt-2 text-3xl font-extrabold text-[var(--brand-gold)]">
-Automation Engine
+Publishing planner
 </h1>
 
 <p className="mt-3 text-sm text-[var(--text-soft)]">
@@ -364,12 +422,13 @@ Generate images, generate video and queue posts automatically.
 
 </div>
 
+<ScheduledWeek />
 
 
 <section className="mt-8 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8">
 
 <h2 className="text-xl font-bold text-[var(--brand-gold)]">
-Automation
+Generate a single recipe or guide promotion
 </h2>
 
 
