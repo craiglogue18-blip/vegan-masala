@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { configured as publisherConfigured } from "@/lib/publisher/content";
+import { readAdminRevisions } from "@/lib/publisher/adminStorage";
 
 import {
 
@@ -29,9 +31,14 @@ export async function GET() {
         return a.label.localeCompare(b.label);
       });
 
+    const recipes = items.filter(item => item.type === "recipe");
+    const revisions = publisherConfigured()
+      ? await readAdminRevisions(recipes.map(({slug}) => ({slug, stage:"published"})))
+      : [];
+    const archived = new Set(recipes.filter((_, index) => revisions[index]?.archived).map(item => item.slug));
     return NextResponse.json({
       ok: true,
-      slugs: items,
+      slugs: items.filter(item => item.type !== "recipe" || !archived.has(item.slug)),
     });
   } catch (err: any) {
     return NextResponse.json(

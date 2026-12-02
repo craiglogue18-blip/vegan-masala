@@ -311,7 +311,15 @@ export default function AdminSocialGeneratePage() {
         const firstRecipe = nextSlugs.find((item) => item.type === "recipe");
         const firstGuide = nextSlugs.find((item) => item.type === "guide");
 
-        if (firstRecipe) setSelectedRecipeSlug((current) => current || firstRecipe.slug);
+        const requestedSlug = new URLSearchParams(window.location.search).get("recipe");
+        if (requestedSlug && nextSlugs.some(item => item.type === "recipe" && item.slug === requestedSlug)) {
+          setSelectedGroup("recipe");
+          setSelectedRecipeSlug(requestedSlug);
+          setActiveCaption("");
+          setSelectedCaptionVariant(0);
+        } else if (firstRecipe) {
+          setSelectedRecipeSlug((current) => current || firstRecipe.slug);
+        }
         if (firstGuide) setSelectedGuideSlug((current) => current || firstGuide.slug);
       } catch (err: any) {
         if (!mounted) return;

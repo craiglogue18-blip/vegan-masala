@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 
 import { getPublicRecipes } from "@/lib/recipes";
+import { publishedRecipes } from "@/lib/publisher/content";
 import { getAllGuides } from "@/lib/guides";
 import { getRecipeImage, isPlaceholderImage } from "@/lib/recipeimages";
 import DinnerPlanPromo from "@/components/DinnerPlanPromo";
@@ -54,8 +55,8 @@ function getGuideImage(slug: string, image?: string) {
   return `/images/guides/${slug}.png`;
 }
 
-export default function Home() {
-  const recipes = getPublicRecipes();
+export default async function Home() {
+  const recipes = await publishedRecipes(getPublicRecipes());
   const guides = getAllGuides();
 
   const featuredRecipes = recipes.slice(0, 3);

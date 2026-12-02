@@ -12,10 +12,11 @@ export async function GET(req: Request) {
   try {
     const recipes=getPublicRecipes();
     const published=await readAdminRevisions(recipes.map(r=>({slug:r.slug,stage:'published'})));
-    const rows=recipes.map((recipe,i)=>{
+    const rows=recipes.flatMap((recipe,i)=>{
       const revision=published[i];
+      if (revision?.archived) return [];
       const video=(revision ? revision.content.video : recipe.video || '').trim();
-      return {slug:recipe.slug,title:revision?.content.title||recipe.title,hasVideo:video.length>0,source:revision?'published update':'recipe file'};
+      return [{slug:recipe.slug,title:revision?.content.title||recipe.title,hasVideo:video.length>0,source:revision?'published update':'recipe file'}];
     }).sort((a,b)=>a.title.localeCompare(b.title));
     const withVideos=rows.filter(row=>row.hasVideo).length;
     return Response.json({total:rows.length,withVideos,withoutVideos:rows.length-withVideos,recipes:rows,checkedAt:new Date().toISOString()},{headers:{'Cache-Control':'private, no-store'}});

@@ -1,13 +1,13 @@
 import OpeningFrameVideo from "@/components/OpeningFrameVideo";
 import { formatRecipeUpdateDate } from "@/lib/publisher/dates";
-import { publishedRecipe } from "@/lib/publisher/content";
+import { publishedRecipe, publishedRecipes } from "@/lib/publisher/content";
 // src/app/recipes/[slug]/page.tsx
 import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 
-import { getAllRecipeSlugs, getRecipeBySlug } from "@/lib/recipes";
+import { getAllRecipeSlugs, getAllRecipes } from "@/lib/recipes";
 import { getRecipeImage, isPlaceholderImage } from "@/lib/recipeimages";
 import { isCurryHubRecipe } from "@/lib/seo/curryHub";
 import { isDalHubRecipe } from "@/lib/seo/dalHub";
@@ -431,15 +431,10 @@ export default async function RecipePage({
 
   const updateLabel = formatRecipeUpdateDate(recipe.updatedAt);
 
-  const orderedSlugs = [...getAllRecipeSlugs()].sort((a, b) => a.localeCompare(b));
-  const recipeIndex = orderedSlugs.indexOf(slug);
-  const previousSlug = recipeIndex > 0 ? orderedSlugs[recipeIndex - 1] : null;
-  const nextSlug =
-    recipeIndex >= 0 && recipeIndex < orderedSlugs.length - 1
-      ? orderedSlugs[recipeIndex + 1]
-      : null;
-  const previousRecipe = previousSlug ? getRecipeBySlug(previousSlug) : null;
-  const nextRecipe = nextSlug ? getRecipeBySlug(nextSlug) : null;
+  const orderedRecipes = (await publishedRecipes(getAllRecipes())).sort((a, b) => a.slug.localeCompare(b.slug));
+  const recipeIndex = orderedRecipes.findIndex(item => item.slug === slug);
+  const previousRecipe = recipeIndex > 0 ? orderedRecipes[recipeIndex - 1] : null;
+  const nextRecipe = recipeIndex >= 0 ? orderedRecipes[recipeIndex + 1] ?? null : null;
 
   const siteUrl =
     process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") || "https://www.vegan-masala.com";
@@ -1019,14 +1014,14 @@ export default async function RecipePage({
       )}
 
       <nav aria-label="Browse neighbouring recipes" className="mt-10 grid gap-4 sm:grid-cols-2">
-        {previousRecipe && previousSlug ? (
-          <Link href={`/recipes/${previousSlug}`} className="group rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition hover:border-[var(--brand-gold)]/50 hover:bg-black/20">
+        {previousRecipe ? (
+          <Link href={`/recipes/${previousRecipe.slug}`} className="group rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition hover:border-[var(--brand-gold)]/50 hover:bg-black/20">
             <span className="text-xs font-extrabold uppercase tracking-[0.14em] text-[var(--brand-gold)]/65">← Previous recipe</span>
             <span className="mt-2 block font-extrabold text-[var(--brand-gold)] group-hover:underline">{previousRecipe.title}</span>
           </Link>
         ) : <span />}
-        {nextRecipe && nextSlug ? (
-          <Link href={`/recipes/${nextSlug}`} className="group rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-right transition hover:border-[var(--brand-gold)]/50 hover:bg-black/20">
+        {nextRecipe ? (
+          <Link href={`/recipes/${nextRecipe.slug}`} className="group rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-right transition hover:border-[var(--brand-gold)]/50 hover:bg-black/20">
             <span className="text-xs font-extrabold uppercase tracking-[0.14em] text-[var(--brand-gold)]/65">Next recipe →</span>
             <span className="mt-2 block font-extrabold text-[var(--brand-gold)] group-hover:underline">{nextRecipe.title}</span>
           </Link>

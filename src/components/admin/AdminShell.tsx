@@ -67,14 +67,17 @@ const navGroups: NavGroup[] = [
   {
     label: "Create",
     items: [
-      { href: "/admin/publisher", label: "Recipe Publisher", description: "Edit recipes, upload media and publish", icon: Clapperboard },
       {
-        href: "/admin/import",
-        label: "Recipe studio",
-        description: "Import, improve and publish recipes",
+        href: "/admin/publisher",
+        label: "Recipes",
+        description: "Add, edit, publish or archive recipes",
         icon: Upload,
-        localOnly: true,
         aliases: ["/admin/pipeline"],
+        tabs: [
+          { href: "/admin/publisher", label: "Manage recipes", description: "Edit, publish, archive and restore", exact: true },
+          { href: "/admin/import", label: "Add recipe on Mac", description: "Import and prepare new recipes", localOnly: true },
+          { href: "/admin/publisher/videos", label: "Video coverage", description: "Find recipes that need a cooking video" },
+        ],
       },
       {
         href: "/admin/social/generate",
@@ -333,12 +336,13 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     ])
       .then(async ([healthResponse, queueResponse]) => ({
         healthResponse,
+        queueResponse,
         health: await healthResponse.json().catch(() => ({})),
         queue: await queueResponse.json().catch(() => ({})),
       }))
-      .then(({ healthResponse, health, queue }) => {
+      .then(({ healthResponse, queueResponse, health, queue }) => {
         if (cancelled) return;
-        setServiceState(healthResponse.ok && health?.ok ? "ready" : "attention");
+        setServiceState(healthResponse.ok && health?.ok && queueResponse.ok && Array.isArray(queue?.items) ? "ready" : "attention");
         const items = Array.isArray(queue?.items) ? queue.items : [];
         const attention = items.filter((item: { status?: string; requiresApproval?: boolean }) => item.status === "failed" || (item.status === "queued" && item.requiresApproval)).length;
         const failed = items.filter((item: { status?: string }) => item.status === "failed").length;

@@ -5,7 +5,7 @@ import { cache } from 'react';
 import { createHash } from 'node:crypto';
 import { getRecipeDepth } from '@/lib/recipeDepth';
 export type Content = { title: string; ingredients: string[]; instructions: string[]; image: string; video: string };
-export type Revision = { revision: string; content: Content; updatedAt: string };
+export type Revision = { revision: string; content: Content; updatedAt: string; archived?: true; archivedFromSource?: true };
 export function configured() { return !!(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN); }
 export function key(slug: string, stage: string) { return `publisher:v1:${slug}:${stage}`; }
 export function validate(value: unknown, original?: Content): Content {
@@ -51,11 +51,15 @@ export function checkedRevision(value: unknown): Revision | null {
       typeof revision.updatedAt !== 'string' || !Number.isFinite(Date.parse(revision.updatedAt))) {
     throw new Error('Invalid published recipe revision');
   }
+  if (revision.archived === true && revision.archivedFromSource === true) {
+    return { ...revision, archived: true, archivedFromSource: true };
+  }
   // Legacy revisions may lack a title. Preserve their existing media; publishing
   // still applies the stricter media-origin check before anything is saved.
   const content = validate(revision.content, { ...revision.content, title: 'Recipe' });
   return { revision: revision.revision, updatedAt: revision.updatedAt,
-    content: { ...content, title: revision.content.title } };
+    content: { ...content, title: revision.content.title },
+    ...(revision.archived === true ? { archived: true as const } : {}) };
 }
 
 // Cache only successful provider responses. Errors must escape this function so
@@ -93,7 +97,10 @@ export async function publishedRecipes(bases: Recipe[]) {
   if (!bases.length || !configured()) return bases;
   try {
     const snapshot = await publishedSnapshot();
-    return bases.map(base => applyPublished(base, snapshot[base.slug]));
+    return bases.flatMap(base => {
+      const revision = snapshot[base.slug];
+      return revision?.archived ? [] : [applyPublished(base, revision)];
+    });
   } catch {
     // Cold-cache failures use bundled recipes; never cache that fallback as a
     // successful storage response or attach a publisherRevision to it.
@@ -105,7 +112,7 @@ export async function publishedRecipes(bases: Recipe[]) {
 export async function publishedRecipe(slug: string) {
   const base = getRecipeBySlug(slug);
   if (!base) return null;
-  return (await publishedRecipes([base]))[0];
+  return (await publishedRecipes([base]))[0] ?? null;
 }
 export function initialContent(slug: string): Content {
   const r = getRecipeBySlug(slug);

@@ -23,7 +23,8 @@ export default function Publisher() {
   const photoPrompt='Use the existing website hero photograph as the setting. Replace only the food with the actual finished dish shown in the second reference photograph. Preserve the cookware, camera angle, background and lighting. Keep the dish faithful to the real cooked food; do not invent ingredients.';
   useEffect(()=>{if(!dishReference){setDishPreview('');return;}const url=URL.createObjectURL(dishReference);setDishPreview(url);return()=>URL.revokeObjectURL(url);},[dishReference]);
   const [transfer,setTransfer]=useState<{name:string;size:number;loaded:number;percentage:number;phase:string}|null>(null);
-  const [recipes,setRecipes]=useState<{slug:string;title:string}[]>([]);
+  const [recipes,setRecipes]=useState<{slug:string;title:string;archived?:boolean}[]>([]);
+  const [recipeSearch,setRecipeSearch]=useState('');
   const [slug,setSlug]=useState('');
   const [content,setContent]=useState<Content>();
   const [revision,setRevision]=useState('');
@@ -33,6 +34,36 @@ export default function Publisher() {
   const [message,setMessage]=useState('');
   const [deployment,setDeployment]=useState('');
   const [publication,setPublication]=useState<{state:string;message:string;url?:string}|null>(null);
+  const selectedRecipe = recipes.find(recipe => recipe.slug === slug);
+  const matchingRecipes = recipes.filter(recipe =>
+    recipe.slug === slug || `${recipe.title} ${recipe.slug}`.toLowerCase().includes(recipeSearch.trim().toLowerCase())
+  );
+
+  async function changeVisibility() {
+    if (!selectedRecipe || busy) return;
+    const action = selectedRecipe.archived ? 'restore' : 'archive';
+    setBusy(true);
+    try {
+      const current = await api(`/api/admin/publisher?slug=${encodeURIComponent(slug)}`);
+      if (Boolean(current.published?.archived) !== Boolean(selectedRecipe.archived)) {
+        setRecipes(list => list.map(recipe => recipe.slug === slug ? {...recipe,archived:current.published?.archived === true} : recipe));
+        setMessage('Recipe visibility changed in another session. Review its current status.');
+        return;
+      }
+      const question = action === 'archive'
+        ? `Take “${selectedRecipe.title}” off the public site? Its saved content and media will be available to restore. Review any social posts that link to it.`
+        : `Restore “${selectedRecipe.title}” to the public site using its previously published content?`;
+      if (!confirm(question)) return;
+      const result = await api('/api/admin/publisher',{slug,action,publishedRevision:current.published?.revision || ''});
+      setRecipes(list => list.map(recipe => recipe.slug === slug ? {...recipe,archived:result.archived} : recipe));
+      setPublication(null);
+      setMessage(result.archived ? 'Recipe archived. Its public URL will return a not-found page after the cache refreshes.' : 'Recipe restored. Check the public page after the cache refreshes.');
+    } catch (error) {
+      setMessage((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function api(url:string,body?:unknown) {
     const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(20000)});
     const text=await r.text(); let data; try { data=JSON.parse(text); } catch {throw new Error(`The server returned an unexpected response (${r.status}). Your edits are kept in this tab. Try again.`);}
@@ -182,8 +213,24 @@ export default function Publisher() {
     </header>
     <div className={styles.selectorCard}>
       <div className={styles.selectorIcon}><Utensils size={22}/></div>
-      <div className={styles.selectorField}><label htmlFor="publisher-recipe">Which recipe are we working on?</label><select id="publisher-recipe" disabled={busy} value={slug} onChange={e=>select(e.target.value)}><option value="">Choose a recipe from your collection</option>{recipes.map(r=><option key={r.slug} value={r.slug}>{r.title}</option>)}</select></div>
-      {content&&<a className={styles.pageLink} href={`/recipes/${slug}`} target="_blank" rel="noreferrer">View recipe <ArrowUpRight size={16}/></a>}
+      <div className={styles.selectorField}>
+        <label htmlFor="publisher-search">Find a recipe</label>
+        <input id="publisher-search" type="search" value={recipeSearch} onChange={e=>setRecipeSearch(e.target.value)} placeholder="Search by recipe name" className="w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-white" />
+        <label htmlFor="publisher-recipe">Recipe to manage</label>
+        <select id="publisher-recipe" disabled={busy} value={slug} onChange={e=>select(e.target.value)}>
+          <option value="">{matchingRecipes.length ? 'Choose a recipe' : 'No matching recipes'}</option>
+          {matchingRecipes.map(recipe=><option key={recipe.slug} value={recipe.slug}>{recipe.title}{recipe.archived ? ' (archived)' : ''}</option>)}
+        </select>
+      </div>
+      {content && selectedRecipe && <div className="flex flex-wrap items-center gap-3">
+        {selectedRecipe.archived ? <span className={styles.badge}>Archived</span> : <>
+          <a className={styles.pageLink} href={`/recipes/${slug}`} target="_blank" rel="noreferrer">View recipe <ArrowUpRight size={16}/></a>
+          <Link className={styles.pageLink} href={`/admin/social/generate?recipe=${encodeURIComponent(slug)}`}>Create social post <ArrowUpRight size={16}/></Link>
+        </>}
+        <button type="button" className={styles.uploadButton} disabled={busy} onClick={()=>void changeVisibility()}>
+          {selectedRecipe.archived ? 'Restore recipe' : 'Archive recipe'}
+        </button>
+      </div>}
     </div>
     {transfer&&<div className={styles.transfer} role="status" aria-live="polite"><div><strong>{transfer.phase==='done'?'Upload saved':transfer.phase==='saving'?'Saving uploaded media':['failed','save-failed'].includes(transfer.phase)?'Upload needs attention':transfer.phase==='cancelled'?'Upload cancelled':'Uploading media'}</strong><span>{transfer.name}</span></div><progress aria-label="Upload progress" max={100} value={transfer.percentage}/><small>{formatBytes(transfer.loaded)} of {formatBytes(transfer.size)} · {Math.round(transfer.percentage)}%</small>{transfer.phase==='uploading'&&<button onClick={()=>uploadController.current?.abort()}>Cancel upload</button>}</div>}
     {message&&<div className={styles.notice} role="status" aria-live="polite"><CheckCircle2 size={18}/><span>{message}</span></div>}

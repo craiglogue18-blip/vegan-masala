@@ -14,7 +14,11 @@ export async function GET(req: Request) {
     if (!slug) {
       const slugs = getAllRecipeSlugs();
       const published = await readAdminRevisions(slugs.map(slug=>({slug,stage:'published'})));
-      return Response.json({recipes:slugs.map((slug,i)=>({slug,title:published[i]?.content.title || getRecipeBySlug(slug)?.title}))}, {headers:{'Cache-Control':'no-store'}});
+      return Response.json({recipes:slugs.map((slug,i)=>({
+        slug,
+        title:published[i]?.content.title || getRecipeBySlug(slug)?.title,
+        ...(published[i]?.archived ? { archived: true } : {}),
+      }))}, {headers:{'Cache-Control':'no-store'}});
     }
     if (!getRecipeBySlug(slug)) return Response.json({error:'Unknown recipe'}, {status:404});
     const [draft,published] = await readAdminRevisions([{slug,stage:'draft'},{slug,stage:'published'}]);
@@ -30,7 +34,7 @@ export async function POST(req: Request) {
   if (!configured()) return Response.json({error:'Connect persistent KV storage first'}, {status:503});
   if (Number(req.headers.get('content-length') || 0)>1000000) return Response.json({error:'Request too large'},{status:413});
   try {
-    const {slug,action,content,revision} = await req.json();
+    const {slug,action,content,revision,publishedRevision} = await req.json();
     if (typeof slug !== 'string' || !getRecipeBySlug(slug)) return Response.json({error:'Unknown recipe'}, {status:404});
     if (action === 'draft') {
       const next: Revision = {revision:randomUUID(),content:validate(content,initialContent(slug)),updatedAt:new Date().toISOString()};
@@ -39,8 +43,41 @@ export async function POST(req: Request) {
       if (!ok) return Response.json({error:'Draft changed elsewhere. Reload before saving.'},{status:409});
       return Response.json(next);
     }
+    if (action === 'archive' || action === 'restore') {
+      const [current] = await readAdminRevisions([{slug,stage:'published'}]);
+      const archived = current?.archived === true;
+      if (typeof publishedRevision !== 'string' || publishedRevision !== (current?.revision || '') || archived === (action === 'archive')) {
+        return Response.json({error:'Recipe visibility changed elsewhere. Reload before trying again.'},{status:409});
+      }
+      const next: Revision = {
+        revision: randomUUID(),
+        content: current?.content || initialContent(slug),
+        updatedAt: current?.updatedAt || new Date().toISOString(),
+        ...(action === 'archive' ? { archived: true, ...(!current ? { archivedFromSource: true } : {}) } : {}),
+      };
+      const payload = action === 'restore' && current?.archivedFromSource ? '' : JSON.stringify(next);
+      const ok = await kv.eval(`
+        local old = redis.call('GET', KEYS[1])
+        local revision = old and cjson.decode(old).revision or ''
+        if revision ~= ARGV[1] then return 0 end
+        if ARGV[2] == '' then
+          redis.call('DEL', KEYS[1])
+        else
+          redis.call('SET', KEYS[1], ARGV[2])
+        end
+        return 1
+      `,[key(slug,'published')],[publishedRevision,payload]);
+      if (!ok) return Response.json({error:'Recipe changed elsewhere. Reload before trying again.'},{status:409});
+      try {
+        revalidateTag(PUBLISHED_RECIPES_TAG, {expire:0});
+      } catch {
+        console.error('[publisher] Recipe visibility saved but the public cache could not be refreshed');
+      }
+      return Response.json({ok:true,archived:action === 'archive',publishedRevision:payload ? next.revision : ''});
+    }
     if (action === 'publish') {
-      const ok = await kv.eval(`local d=redis.call('GET',KEYS[1]); if not d or cjson.decode(d).revision~=ARGV[1] then return 0 end; redis.call('SET',KEYS[2],d); return 1`,[key(slug,'draft'),key(slug,'published')],[revision || '']);
+      const ok = await kv.eval(`local p=redis.call('GET',KEYS[2]); if p and cjson.decode(p).archived==true then return -1 end; local d=redis.call('GET',KEYS[1]); if not d or cjson.decode(d).revision~=ARGV[1] then return 0 end; redis.call('SET',KEYS[2],d); return 1`,[key(slug,'draft'),key(slug,'published')],[revision || '']);
+      if (ok === -1) return Response.json({error:'Restore this recipe before publishing an update.'},{status:409});
       if (ok) {
         try {
           // Keep the last good snapshot available while the next visit refreshes it.

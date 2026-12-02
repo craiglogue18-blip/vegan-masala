@@ -66,6 +66,7 @@ export default function AdminDashboardPage() {
   const [pinterestConnected, setPinterestConnected] = useState<boolean | null>(null);
   const [spiceKitchen, setSpiceKitchen] = useState<SpiceKitchenSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [queueProblem, setQueueProblem] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [resumeWork, setResumeWork] = useState<ResumeWork | null>(null);
 
@@ -86,12 +87,16 @@ export default function AdminDashboardPage() {
         pinterestRes.json().catch(() => ({})),
         spiceKitchenRes.json().catch(() => ({})),
       ]);
-      setQueueItems(Array.isArray(queueData?.items) ? queueData.items : []);
+      const queueReady = queueRes.ok && Array.isArray(queueData?.items);
+      setQueueProblem(!queueReady);
+      if (queueReady) setQueueItems(queueData.items);
       setPlatformHealth(platformData?.ok ? platformData : {});
       setMetaHealth(metaData || {});
       setPinterestConnected(Boolean(pinterestData?.ok));
       setSpiceKitchen(spiceKitchenData?.ok ? spiceKitchenData : null);
       setLastUpdated(new Date());
+    } catch {
+      setQueueProblem(true);
     } finally {
       setLoading(false);
     }
@@ -137,12 +142,12 @@ export default function AdminDashboardPage() {
     const actions = [];
     if (resumeWork) actions.push({ href: resumeWork.href, label: `Resume ${resumeWork.label.toLowerCase()}`, description: `Continue in ${resumeWork.workspace} from your previous admin session.`, icon: ArrowRight, tone: "text-[var(--brand-gold)]" });
     if (failed.length) actions.push({ href: "/admin/social/queue", label: `Resolve ${failed.length} publishing failure${failed.length === 1 ? "" : "s"}`, description: "Review the error, repair the connection and retry.", icon: AlertTriangle, tone: "text-red-300" });
-    if (awaitingApproval.length) actions.push({ href: "/admin/social/queue", label: `Approve ${awaitingApproval.length} held draft${awaitingApproval.length === 1 ? "" : "s"}`, description: "Nothing held for review will publish until it is approved.", icon: CalendarClock, tone: "text-amber-300" });
+    if (awaitingApproval.length) actions.push({ href: "/admin/social/queue?view=review#publishing-queue", label: `Review ${awaitingApproval.length} held draft${awaitingApproval.length === 1 ? "" : "s"}`, description: "Check artwork, captions and dates before approval.", icon: CalendarClock, tone: "text-amber-300" });
     if (connectionWarnings.length) actions.push({ href: "/admin/health", label: `Repair ${connectionWarnings.length} connection${connectionWarnings.length === 1 ? "" : "s"}`, description: "Restore publishing or reporting access before the next scheduled run.", icon: HeartPulse, tone: "text-amber-300" });
-    if (!upcoming.length) actions.push({ href: "/admin/social/generate", label: "Prepare the next piece of content", description: "The approved queue has no upcoming posts.", icon: Sparkles, tone: "text-[var(--brand-gold)]" });
+    if (!queueProblem && !upcoming.length) actions.push({ href: "/admin/social/generate", label: "Prepare the next piece of content", description: "The approved queue has no upcoming posts.", icon: Sparkles, tone: "text-[var(--brand-gold)]" });
     if (!actions.length) actions.push({ href: "/admin/growth", label: "Review the strongest growth opportunity", description: "Publishing is healthy; use current performance to choose the next topic.", icon: TrendingUp, tone: "text-emerald-300" });
     return actions.slice(0, 4);
-  }, [awaitingApproval.length, connectionWarnings.length, failed.length, resumeWork, upcoming.length]);
+  }, [awaitingApproval.length, connectionWarnings.length, failed.length, queueProblem, resumeWork, upcoming.length]);
 
   return (
     <div className="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
@@ -151,7 +156,7 @@ export default function AdminDashboardPage() {
           <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[var(--brand-gold)]/65">Control centre</p>
           <h1 className="mt-2 text-3xl font-extrabold text-white sm:text-4xl">Welcome back, Craig</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-white/50">
-            Your publishing, growth and content tools now live in one persistent workspace. Use the navigation on the left to move between utilities.
+            Manage recipes, prepare promotions and review what’s ready to publish.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -162,6 +167,14 @@ export default function AdminDashboardPage() {
         </div>
       </section>
 
+      <nav aria-label="Common tasks" className="mt-5 flex flex-wrap gap-3 text-sm font-bold text-[var(--brand-gold)]">
+        {[
+          ["/admin/publisher", "Manage recipes"],
+          ["/admin/social/generate", "Create social content"],
+          ["/admin/social/queue?view=review#publishing-queue", "Review social posts"],
+        ].map(([href,label]) => <Link key={href} href={href} className="rounded-xl border border-white/15 px-4 py-2">{label} <ArrowRight className="ml-1 inline" size={14} /></Link>)}
+      </nav>
+      {queueProblem && <p role="alert" className="mt-4 rounded-xl border border-amber-400/40 p-4 text-sm text-amber-200">The publishing queue is unavailable. Refresh to check again before scheduling or approving posts.</p>}
       <section className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           { label: "Approved and queued", value: approved.length, note: "Ready for scheduled publishing", icon: Send, tone: "text-emerald-300" },
@@ -176,7 +189,7 @@ export default function AdminDashboardPage() {
                 <span className="text-xs font-bold uppercase tracking-[0.14em] text-white/42">{metric.label}</span>
                 <Icon size={18} className={metric.tone} />
               </div>
-              <div className={`mt-4 text-4xl font-extrabold ${metric.tone}`}>{loading ? "·" : metric.value}</div>
+              <div className={`mt-4 text-4xl font-extrabold ${metric.tone}`}>{loading ? "·" : queueProblem && metric.label !== "Affiliate clicks" ? "—" : metric.value}</div>
               <div className="mt-1 text-xs text-white/38">{metric.note}</div>
             </div>
           );

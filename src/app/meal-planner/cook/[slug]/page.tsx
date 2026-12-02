@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { getRecipeBySlug } from "@/lib/recipes";
+import { publishedRecipe } from "@/lib/publisher/content";
 
 import CookingMode from "./CookingMode";
 
@@ -13,7 +13,7 @@ function extractList(block: string | undefined, numbered: boolean) {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const recipe = getRecipeBySlug(slug);
+  const recipe = await publishedRecipe(slug);
   return {
     title: recipe ? `Cook ${recipe.title} | Vegan Masala` : "Cooking mode | Vegan Masala",
     robots: { index: false, follow: true },
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function CookingPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ batch?: string }> }) {
   const { slug } = await params;
   const { batch } = await searchParams;
-  const recipe = getRecipeBySlug(slug);
+  const recipe = await publishedRecipe(slug);
   if (!recipe) notFound();
 
   const ingredients = recipe.ingredients?.length ? recipe.ingredients : extractList(recipe.ingredientsMarkdown, false);
