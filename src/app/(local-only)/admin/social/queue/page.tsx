@@ -186,6 +186,32 @@ function normalizeSlugOption(item: SlugOption): SlugOption {
   };
 }
 
+function SelectAllPosts({ label, total, selected, disabled, onChange }: {
+  label: string;
+  total: number;
+  selected: number;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex w-full items-center gap-2 text-sm font-semibold text-white">
+      <input
+        type="checkbox"
+        aria-label={label}
+        className="h-4 w-4 accent-[var(--brand-gold)]"
+        checked={total > 0 && selected === total}
+        disabled={disabled || total === 0}
+        ref={(input) => {
+          if (input) input.indeterminate = selected > 0 && selected < total;
+        }}
+        onChange={(event) => onChange(event.currentTarget.checked)}
+      />
+      <span>Select all</span>
+      <span className="font-normal text-[var(--text-soft)]">{selected} selected</span>
+    </label>
+  );
+}
+
 export default function SocialQueuePage() {
   const [queueGroup, setQueueGroup] = useState<QueueGroup>("recipe");
   const [queueRecipeSlug, setQueueRecipeSlug] = useState("");
@@ -891,6 +917,17 @@ export default function SocialQueuePage() {
       const next = new Set(previous);
       if (checked) next.add(id);
       else next.delete(id);
+      return next;
+    });
+  }
+
+  function toggleSectionSelection(items: QueueItem[], checked: boolean) {
+    setSelectedIds(previous => {
+      const next = new Set(previous);
+      for (const { id } of items) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
       return next;
     });
   }
@@ -1967,7 +2004,13 @@ export default function SocialQueuePage() {
             </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Failed post actions">
-              <span className="w-full text-sm text-[var(--text-soft)]">{selectedFailed.length} selected</span>
+              <SelectAllPosts
+                label="Select all failed posts"
+                total={failedItems.length}
+                selected={selectedFailed.length}
+                disabled={batchBusy || queueReadFailed}
+                onChange={(checked) => toggleSectionSelection(failedItems, checked)}
+              />
               <button type="button" disabled={batchBusy || queueReadFailed || !selectedFailed.length} onClick={() => void runBatch("retry", selectedFailed)} className="rounded-lg bg-[var(--brand-gold)] px-3 py-2 text-sm font-bold text-black disabled:opacity-50">
                 Retry selected
               </button>
@@ -2003,7 +2046,13 @@ export default function SocialQueuePage() {
             </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Posted item actions">
-              <span className="w-full text-sm text-[var(--text-soft)]">{selectedPosted.length} selected</span>
+              <SelectAllPosts
+                label={showHiddenPosts ? "Select all hidden posted items" : "Select all recently posted items"}
+                total={visiblePosted.length}
+                selected={selectedPosted.length}
+                disabled={batchBusy || queueReadFailed}
+                onChange={(checked) => toggleSectionSelection(visiblePosted, checked)}
+              />
               <button type="button" disabled={batchBusy || queueReadFailed || !selectedPosted.length} onClick={() => void runBatch(showHiddenPosts ? "restore" : "hide", selectedPosted)} className="rounded-lg bg-[var(--brand-gold)] px-3 py-2 text-sm font-bold text-black disabled:opacity-50">
                 {showHiddenPosts ? "Restore selected" : "Hide selected"}
               </button>
