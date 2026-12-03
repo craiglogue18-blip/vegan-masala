@@ -17,7 +17,7 @@ async function json(response: Response) {
 export default function CampaignStudioPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
-  const [kind, setKind] = useState("affiliate");
+  const [kind, setKind] = useState("technique");
   const [format, setFormat] = useState<"story" | "video">("story");
   const [style, setStyle] = useState<"hero" | "cooking" | "ingredient" | "collage" | "carousel-cover">("hero");
   const [queuePlatform, setQueuePlatform] = useState<"instagram" | "facebook" | "tiktok" | "youtube">("instagram");

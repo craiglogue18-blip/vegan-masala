@@ -35,13 +35,6 @@ type MetaHealth = {
   facebookConfigured?: boolean;
 };
 
-type SpiceKitchenSummary = {
-  clicks: number;
-  previousClicks: number;
-  livePlacements: number;
-  trackingConnected: boolean;
-};
-
 type ResumeWork = {
   href: string;
   label: string;
@@ -64,7 +57,6 @@ export default function AdminDashboardPage() {
   const [platformHealth, setPlatformHealth] = useState<PlatformHealth>({});
   const [metaHealth, setMetaHealth] = useState<MetaHealth>({});
   const [pinterestConnected, setPinterestConnected] = useState<boolean | null>(null);
-  const [spiceKitchen, setSpiceKitchen] = useState<SpiceKitchenSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [queueProblem, setQueueProblem] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -73,19 +65,17 @@ export default function AdminDashboardPage() {
   const loadStatus = useCallback(async () => {
     setLoading(true);
     try {
-      const [queueRes, platformRes, metaRes, pinterestRes, spiceKitchenRes] = await Promise.all([
+      const [queueRes, platformRes, metaRes, pinterestRes] = await Promise.all([
         fetch("/api/admin/social/queue", { cache: "no-store" }),
         fetch("/api/admin/social/platform-health", { cache: "no-store" }),
         fetch("/api/admin/social/meta-health", { cache: "no-store" }),
         fetch("/api/pinterest/boards", { cache: "no-store" }),
-        fetch("/api/admin/growth/spice-kitchen", { cache: "no-store" }),
       ]);
-      const [queueData, platformData, metaData, pinterestData, spiceKitchenData] = await Promise.all([
+      const [queueData, platformData, metaData, pinterestData] = await Promise.all([
         queueRes.json().catch(() => ({})),
         platformRes.json().catch(() => ({})),
         metaRes.json().catch(() => ({})),
         pinterestRes.json().catch(() => ({})),
-        spiceKitchenRes.json().catch(() => ({})),
       ]);
       const queueReady = queueRes.ok && Array.isArray(queueData?.items);
       setQueueProblem(!queueReady);
@@ -93,7 +83,6 @@ export default function AdminDashboardPage() {
       setPlatformHealth(platformData?.ok ? platformData : {});
       setMetaHealth(metaData || {});
       setPinterestConnected(Boolean(pinterestData?.ok));
-      setSpiceKitchen(spiceKitchenData?.ok ? spiceKitchenData : null);
       setLastUpdated(new Date());
     } catch {
       setQueueProblem(true);
@@ -175,12 +164,11 @@ export default function AdminDashboardPage() {
         ].map(([href,label]) => <Link key={href} href={href} className="rounded-xl border border-white/15 px-4 py-2">{label} <ArrowRight className="ml-1 inline" size={14} /></Link>)}
       </nav>
       {queueProblem && <p role="alert" className="mt-4 rounded-xl border border-amber-400/40 p-4 text-sm text-amber-200">The publishing queue is unavailable. Refresh to check again before scheduling or approving posts.</p>}
-      <section className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="mt-6 grid gap-3 sm:grid-cols-3">
         {[
           { label: "Approved and queued", value: approved.length, note: "Ready for scheduled publishing", icon: Send, tone: "text-emerald-300" },
           { label: "Waiting for review", value: awaitingApproval.length, note: "Held until you approve", icon: CalendarClock, tone: "text-amber-300" },
           { label: "Publishing failures", value: failed.length, note: failed.length ? "Needs attention" : "Nothing needs attention", icon: AlertTriangle, tone: failed.length ? "text-red-300" : "text-emerald-300" },
-          { label: "Affiliate clicks", value: spiceKitchen?.clicks ?? "—", note: "Latest 28 days", icon: TrendingUp, tone: "text-[var(--brand-gold)]" },
         ].map((metric) => {
           const Icon = metric.icon;
           return (
@@ -189,7 +177,7 @@ export default function AdminDashboardPage() {
                 <span className="text-xs font-bold uppercase tracking-[0.14em] text-white/42">{metric.label}</span>
                 <Icon size={18} className={metric.tone} />
               </div>
-              <div className={`mt-4 text-4xl font-extrabold ${metric.tone}`}>{loading ? "·" : queueProblem && metric.label !== "Affiliate clicks" ? "—" : metric.value}</div>
+              <div className={`mt-4 text-4xl font-extrabold ${metric.tone}`}>{loading ? "·" : queueProblem ? "—" : metric.value}</div>
               <div className="mt-1 text-xs text-white/38">{metric.note}</div>
             </div>
           );

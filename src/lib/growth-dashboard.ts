@@ -2,7 +2,6 @@ import "server-only";
 
 import { Redis } from "@upstash/redis";
 import { getGscPerformanceSnapshot } from "@/lib/seo/gsc";
-import { getAllRecipes } from "@/lib/recipes";
 import { allQueueItems } from "@/lib/social/core/queue";
 import { getTrendingRecipesWithCounts } from "@/lib/trending";
 import { getPinterestAccessToken } from "@/lib/social/core/pinterestToken";
@@ -89,14 +88,6 @@ function totalWhere(rows: EngagementRow[], event: string, predicate: (row: Engag
   return rows
     .filter((row) => row.event === event && predicate(row))
     .reduce((sum, row) => sum + row.count, 0);
-}
-
-function spiceKitchenRows(rows: EngagementRow[]) {
-  return rows.filter(
-    (row) =>
-      row.event === "affiliate_click" &&
-      (row.product.includes("spice-kitchen") || row.source.includes("spice-kitchen")),
-  );
 }
 
 function rank(rows: EngagementRow[], event: string, field: keyof EngagementRow, limit = 8) {
@@ -754,12 +745,6 @@ export async function getGrowthDashboard() {
       .filter((item) => !["page_view", "session_start"].includes(item.label))
       .sort((a, b) => b.count - a.count)
       .slice(0, 12),
-    spiceKitchen: {
-      clicks: spiceKitchenRows(current).reduce((sum, row) => sum + row.count, 0),
-      previousClicks: spiceKitchenRows(previous).reduce((sum, row) => sum + row.count, 0),
-      topPages: rank(spiceKitchenRows(current), "affiliate_click", "pagePath", 8),
-      livePlacements: getAllRecipes().length + 2,
-    },
     trending,
     social,
     growthTrend,
@@ -817,22 +802,6 @@ export async function getGrowthDashboard() {
       youtube: { configured: dataSourceConfigured("YOUTUBE") },
       tiktok: { configured: dataSourceConfigured("TIKTOK") },
     },
-  };
-}
-
-export async function getSpiceKitchenAffiliateSummary() {
-  const [current, previous] = await Promise.all([
-    engagementWindow(28),
-    engagementWindow(28, 28),
-  ]);
-  const currentRows = spiceKitchenRows(current);
-  const previousRows = spiceKitchenRows(previous);
-  return {
-    clicks: currentRows.reduce((sum, row) => sum + row.count, 0),
-    previousClicks: previousRows.reduce((sum, row) => sum + row.count, 0),
-    topPages: rank(currentRows, "affiliate_click", "pagePath", 5),
-    livePlacements: getAllRecipes().length + 2,
-    trackingConnected: Boolean(redisClient()),
   };
 }
 

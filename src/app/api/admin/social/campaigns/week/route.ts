@@ -15,7 +15,7 @@ function errorMessage(error: unknown, fallback: string) {
 const WEEK: Array<{ kind: CampaignKind; slug: string }> = [
   { kind: "ingredient", slug: "chana-masala" },
   { kind: "technique", slug: "chapati-recipe" },
-  { kind: "affiliate", slug: "spices" },
+  { kind: "technique", slug: "how-to-temper-spices" },
   { kind: "mistake", slug: "aloo-baingan-recipe" },
   { kind: "behind-the-recipe", slug: "aloo-muttar" },
   { kind: "meal-planner", slug: "beginner-friendly-vegan-indian-recipes" },
