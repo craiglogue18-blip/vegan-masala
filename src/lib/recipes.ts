@@ -8,6 +8,14 @@ import { isRecipeReadyForIndex } from "@/lib/recipeQuality";
 
 export const RECIPES_DIR = path.join(process.cwd(), "content", "recipes");
 
+type KitchenNote = {
+  heading: string;
+  body: string;
+  image: string;
+  imageAlt: string;
+  caption: string;
+};
+
 export type Recipe = {
   // frontmatter
   title: string;
@@ -37,6 +45,7 @@ export type Recipe = {
 
   // new editorial/frontmatter fields
   introNote?: string;
+  kitchenNote?: KitchenNote;
   servingSuggestion?: string;
   socialHook?: string;
 
@@ -144,6 +153,20 @@ function buildRecipeFromFile(file: string): Recipe | null {
 
   const prepMinutes = safeNumber(data.prepMinutes);
   const cookMinutes = safeNumber(data.cookMinutes);
+  const note = typeof data.kitchenNote === "object" && data.kitchenNote
+    ? data.kitchenNote as Record<string, unknown>
+    : null;
+  const kitchenNote = note
+    && ["heading", "body", "image", "imageAlt", "caption"].every(
+      (field) => {
+        const value = note[field];
+        return typeof value === "string" && value.trim();
+      },
+    )
+    && typeof note.image === "string"
+    && /^\/images\/recipe-notes\/[a-z0-9-]+\.jpg$/.test(note.image)
+      ? note as KitchenNote
+      : undefined;
 
   const recipe: Recipe = {
     title,
@@ -171,6 +194,7 @@ function buildRecipeFromFile(file: string): Recipe | null {
 
     prepMinutes,
     cookMinutes,
+    kitchenNote,
 
     diet: Array.isArray(data.diet)
       ? (data.diet.filter(Boolean).map(String) as string[])

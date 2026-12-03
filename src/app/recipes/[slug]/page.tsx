@@ -7,7 +7,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 
-import { getAllRecipeSlugs, getAllRecipes } from "@/lib/recipes";
+import { getAllRecipeSlugs, getAllRecipes, type Recipe } from "@/lib/recipes";
 import { getRecipeImage, isPlaceholderImage } from "@/lib/recipeimages";
 import { isCurryHubRecipe } from "@/lib/seo/curryHub";
 import { isDalHubRecipe } from "@/lib/seo/dalHub";
@@ -430,6 +430,7 @@ export default async function RecipePage({
   if (!recipe) return notFound();
 
   const updateLabel = formatRecipeUpdateDate(recipe.updatedAt);
+  const kitchenNote: Recipe["kitchenNote"] = recipe.kitchenNote;
 
   const orderedRecipes = (await publishedRecipes(getAllRecipes())).sort((a, b) => a.slug.localeCompare(b.slug));
   const recipeIndex = orderedRecipes.findIndex(item => item.slug === slug);
@@ -835,6 +836,20 @@ export default async function RecipePage({
           <p className="mt-3 leading-7 text-[var(--text-soft)]">{servingIdeas}</p>
         </div>
       </section>
+
+      {kitchenNote && (
+        <section aria-labelledby="kitchen-note-heading" className="mt-6 grid items-center gap-5 rounded-3xl border border-[var(--brand-gold)]/30 bg-[var(--surface)] p-5 lg:grid-cols-2 lg:p-6">
+          <div>
+            <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--brand-gold)]/75">From Craig’s kitchen</p>
+            <h2 id="kitchen-note-heading" className="mt-2 text-2xl font-extrabold text-[var(--brand-gold)]">{kitchenNote.heading}</h2>
+            <p className="mt-3 leading-7 text-[var(--text-soft)]">{kitchenNote.body}</p>
+          </div>
+          <figure>
+            <Image src={kitchenNote.image} alt={kitchenNote.imageAlt} width={900} height={394} sizes="(max-width: 1023px) 95vw, 560px" className="h-auto w-full rounded-2xl border border-[var(--brand-gold)]/40" />
+            <figcaption className="mt-2 text-sm text-[var(--text-soft)]">{kitchenNote.caption}</figcaption>
+          </figure>
+        </section>
+      )}
 
       {depth && (
         <section className="mt-8 rounded-[2rem] border border-[var(--border)] bg-[var(--surface)]/95 p-6 shadow-sm lg:p-8">
