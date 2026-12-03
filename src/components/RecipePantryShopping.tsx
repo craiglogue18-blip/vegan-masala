@@ -3,8 +3,6 @@ import Image from "next/image";
 import AffiliateLink from "@/components/AffiliateLink";
 import {
   ethicalSuperstoreAffiliateUrl,
-  SPICE_KITCHEN_INDIAN_TIN_URL,
-  spiceKitchenAffiliateUrl,
 } from "@/lib/affiliate";
 
 type RecipeLike = {
@@ -74,59 +72,11 @@ export function getRecipePantryPicks(recipe: RecipeLike): PantryPick[] {
 export default function RecipePantryShopping({
   recipe,
   picks,
-  section = "ethical",
 }: {
   recipe: RecipeLike;
   picks: PantryPick[];
-  section?: "ethical" | "spice-kitchen";
 }) {
   if (!picks.length) return null;
-  const hasSpiceKitchenRecommendation = picks.some((pick) => pick.key === "spices");
-
-  if (section === "spice-kitchen") {
-    if (!hasSpiceKitchenRecommendation) return null;
-
-    return (
-      <aside className="mt-10 overflow-hidden rounded-[2rem] border border-amber-300/60 bg-[#fff8e6] text-slate-900 shadow-sm">
-        <div className="grid items-center md:grid-cols-[minmax(260px,0.8fr)_1.2fr]">
-          <div className="relative min-h-64 bg-amber-100">
-            <Image
-              src="/images/affiliates/spice-kitchen-indian-spice-tin.png"
-              alt="Spice Kitchen Indian Spice Tin with nine spices and blends"
-              fill
-              className="object-contain p-6"
-              sizes="(max-width: 768px) 100vw, 40vw"
-            />
-          </div>
-          <div className="p-6 md:p-8">
-            <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-amber-800">
-              Spice Kitchen · Affiliate partner
-            </p>
-            <h2 className="mt-2 text-2xl font-extrabold text-slate-950">Build a more useful Indian spice shelf</h2>
-            <p className="mt-3 leading-7 text-slate-700">
-              Nine foundational spices and blends in a giftable masala dabba, with a spice spoon and mini recipe book.
-            </p>
-            <AffiliateLink
-              href={spiceKitchenAffiliateUrl(
-                `recipe-${recipe.slug}-spice-kitchen-tin`,
-                SPICE_KITCHEN_INDIAN_TIN_URL,
-              )}
-              title="Spice Kitchen Indian Spice Tin"
-              category="Recipe pantry"
-              network="Awin"
-              destinationLabel="Spice Kitchen"
-              placement={`recipe-${recipe.slug}-after-method`}
-              className="mt-5 inline-flex min-h-12 items-center justify-center rounded-xl bg-[#8b3f22] px-5 py-3 text-center text-sm font-extrabold text-white transition hover:bg-[#71321b]"
-            >
-              View the Indian Spice Tin →
-            </AffiliateLink>
-            <p className="mt-3 text-xs text-slate-600">Paid affiliate link · No extra cost to you</p>
-          </div>
-        </div>
-      </aside>
-    );
-  }
-
   return (
     <aside
       id="shop-ingredients"

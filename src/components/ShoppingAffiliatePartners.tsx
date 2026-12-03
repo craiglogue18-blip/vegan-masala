@@ -2,7 +2,6 @@ import Image from "next/image";
 import AffiliateLink from "@/components/AffiliateLink";
 import {
   ethicalSuperstoreAffiliateUrl,
-  spiceKitchenAffiliateUrl,
 } from "@/lib/affiliate";
 
 type ShoppingPartner = {
@@ -14,13 +13,6 @@ type ShoppingPartner = {
 };
 
 const configuredPartners: ShoppingPartner[] = [
-  {
-    name: "Spice Kitchen",
-    description: "Award-winning spice blends, Indian spice tins and cooking gifts from a family-run UK business.",
-    url: spiceKitchenAffiliateUrl("meal-planner-shopping"),
-    network: "Awin",
-    logo: "/images/affiliates/spice-kitchen-logo.png",
-  },
   {
     name: "Ethical Superstore",
     description: "Vegan cupboard ingredients and ethical household essentials.",

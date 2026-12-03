@@ -966,7 +966,6 @@ export default async function RecipePage({
       <RecipePantryShopping
         recipe={{ slug: recipe.slug, title: recipe.title, ingredients, tags: recipe.tags }}
         picks={pantryPicks}
-        section="ethical"
       />
 
       {storePromoSlugs.includes(recipe.slug) && <StorePromo />}

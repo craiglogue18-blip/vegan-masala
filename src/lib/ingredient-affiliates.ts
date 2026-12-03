@@ -1,8 +1,6 @@
 import {
   amazonUkSearchUrl,
   ethicalSuperstoreAffiliateUrl,
-  SPICE_KITCHEN_INDIAN_TIN_URL,
-  spiceKitchenAffiliateUrl,
 } from "@/lib/affiliate";
 
 export type IngredientAffiliateRecommendation = {
@@ -92,15 +90,6 @@ export function getIngredientAffiliateRecommendation(
 
   if (/\b(amchur|mango powder|kasuri methi|dried fenugreek|black salt|kala namak|curry leaves)\b/.test(text)) {
     return amazon("Specialist Indian Pantry Ingredient", ingredient.replace(/^[-*\d.\s]+/, "").slice(0, 80));
-  }
-
-  if (/\b(cumin|coriander|turmeric|cardamom|fenugreek|mustard seeds?|chilli powder|chili powder|cayenne|cinnamon|clove|fennel seeds?|nigella|kalonji)\b/.test(text)) {
-    return {
-      title: "Spice Kitchen Indian Spice Tin",
-      href: spiceKitchenAffiliateUrl(`recipe-${recipeSlug}-ingredient-spice-tin`, SPICE_KITCHEN_INDIAN_TIN_URL),
-      network: "Awin",
-      destinationLabel: "Spice Kitchen",
-    };
   }
 
   return null;

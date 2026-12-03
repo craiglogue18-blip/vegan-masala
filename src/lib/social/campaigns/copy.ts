@@ -90,23 +90,6 @@ function guidePayload(slug: string) {
 }
 
 function fallback(kind: CampaignKind, slug?: string): CampaignCopy {
-  if (kind === "affiliate") {
-    const destinationUrl = tracked("/guides/spices", kind);
-    return {
-      eyebrow: "AFFILIATE PARTNER",
-      title: "Build a better spice shelf",
-      hook: "Nine foundational spices, one beautifully made tin.",
-      body: "Spice Kitchen’s Indian Spice Tin includes nine spices and blends, a spice spoon and a mini recipe book. UK delivery is free on orders over £25.",
-      cta: "Explore via Vegan Masala",
-      caption: `A useful spice collection should make everyday cooking easier—not just look good on a shelf. Spice Kitchen’s Indian Spice Tin brings nine foundational spices and blends together with a spice spoon and mini recipe book. Explore it through our spice guide: ${destinationUrl}\n\nPaid affiliate link · no extra cost to you\n\n#Ad #VeganIndianFood #IndianSpices #VeganMasala #SpiceKitchen`,
-      captionVariants: [],
-      destinationUrl,
-      imagePath: "/images/affiliates/spice-kitchen-indian-spice-tin.png",
-      partnerLogoPath: "/images/affiliates/spice-kitchen-logo.png",
-      disclosure: "Paid affiliate partnership · no extra cost to you",
-    };
-  }
-
   if (kind === "meal-planner") {
     const destinationUrl = tracked("/meal-planner", kind);
     return {

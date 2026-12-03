@@ -1,5 +1,4 @@
 export type CampaignKind =
-  | "affiliate"
   | "ingredient"
   | "technique"
   | "mistake"
@@ -18,12 +17,6 @@ export type CampaignDefinition = {
 };
 
 export const CAMPAIGNS: CampaignDefinition[] = [
-  {
-    id: "affiliate",
-    label: "Spice Kitchen spotlight",
-    description: "An honestly disclosed partner feature that sends visitors to the Vegan Masala spice guide.",
-    source: "none",
-  },
   {
     id: "ingredient",
     label: "Ingredient spotlight",

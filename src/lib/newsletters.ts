@@ -3,8 +3,6 @@ import OpenAI from "openai";
 import {
   AMAZON_PRODUCTS,
   amazonUkProductUrl,
-  SPICE_KITCHEN_INDIAN_TIN_URL,
-  spiceKitchenAffiliateUrl,
 } from "@/lib/affiliate";
 import { getAllGuides, getGuideBySlug, type Guide } from "@/lib/guides";
 import { getPublicRecipes, getRecipeBySlug, type Recipe } from "@/lib/recipes";
@@ -95,12 +93,6 @@ function guideImageUrl(guide: Guide) {
 }
 
 const AFFILIATE_RECOMMENDATIONS = {
-  "spice-kitchen-tin": {
-    title: "Spice Kitchen Indian Spice Tin",
-    description: "Nine foundational spices and blends in one reusable tin, with a spice spoon and mini recipe book.",
-    cta: "Explore the Indian Spice Tin",
-    url: (campaign: string) => spiceKitchenAffiliateUrl(`newsletter-${campaign}-spice-tin`, SPICE_KITCHEN_INDIAN_TIN_URL),
-  },
   "spice-grinder": {
     title: AMAZON_PRODUCTS.spiceGrinder.name,
     description: "A compact grinder for preparing small, aromatic batches of whole spices when you need them.",
@@ -147,8 +139,7 @@ function affiliateForGuide(guide: Guide, requestedKey?: string) {
     ? requestedKey as AffiliateKey
     : guide.slug === "how-to-cook-basmati-rice" ? "fine-sieve"
     : guide.slug === "lentils-and-dal" ? "pressure-cooker"
-    : ["spices", "indian-spices-explained-for-beginners"].includes(guide.slug) ? "spice-kitchen-tin"
-    : guide.slug === "how-to-temper-spices" ? "spice-grinder"
+    : ["spices", "indian-spices-explained-for-beginners", "how-to-temper-spices"].includes(guide.slug) ? "spice-grinder"
     : "heavy-pot";
   return { key: preferred, ...AFFILIATE_RECOMMENDATIONS[preferred] };
 }
@@ -357,7 +348,7 @@ export function renderNewsletterHtml(draft: NewsletterDraft) {
       <p style="margin:0 0 8px;color:${EMAIL_GOLD_BRIGHT};font-family:${EMAIL_FONT};font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase">Useful kitchen pick · affiliate link</p>
       <h2 style="margin:0 0 12px;color:${EMAIL_GOLD_BRIGHT};font-family:${EMAIL_FONT};font-size:24px;line-height:1.25">${escapeHtml(affiliate.title)}</h2>
       <p style="margin:0 0 14px;color:${EMAIL_GOLD};font-family:${EMAIL_FONT};font-size:16px;line-height:1.6">${escapeHtml(affiliate.description)}</p>
-      <p style="margin:0 0 12px;font-family:${EMAIL_FONT};font-size:16px"><a href="${escapeHtml(affiliate.url(campaign))}" style="color:${EMAIL_GOLD_BRIGHT};font-weight:700;text-decoration:underline;text-underline-offset:4px">${escapeHtml(affiliate.cta)}</a></p>
+      <p style="margin:0 0 12px;font-family:${EMAIL_FONT};font-size:16px"><a href="${escapeHtml(affiliate.url())}" style="color:${EMAIL_GOLD_BRIGHT};font-weight:700;text-decoration:underline;text-underline-offset:4px">${escapeHtml(affiliate.cta)}</a></p>
       <p style="margin:0;color:#c9a956;font-family:${EMAIL_FONT};font-size:12px;line-height:1.5">We may earn a commission from qualifying purchases, at no extra cost to you.</p>
     </div>` : "";
 
