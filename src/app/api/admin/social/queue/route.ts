@@ -10,6 +10,7 @@ import {
   updateQueueItem,
   updateQueuedBatch,
   type QueueAssetType,
+  type QueueBatchAction,
   type QueueBatchTarget,
   type QueueContentType,
   type QueuePlatform,
@@ -414,27 +415,29 @@ export async function PATCH(req: Request) {
     const id = typeof body.id === "string" ? body.id.trim() : "";
     const action = typeof body.action === "string" ? body.action.trim() : "";
 
-    if (action === "approve-batch" || action === "remove-batch") {
+    const batchAction = /^(approve|remove|retry|hide|restore)-batch$/.exec(action)?.[1] as QueueBatchAction | undefined;
+    if (batchAction) {
       const origin = req.headers.get("origin");
       if (origin && origin !== new URL(req.url).origin) {
         return NextResponse.json({ ok: false, error: "Queue changes must come from the admin site." }, { status: 403 });
       }
       if (!Array.isArray(body.targets) || !body.targets.length || body.targets.length > 1000) {
-        return NextResponse.json({ ok: false, error: "Choose between 1 and 1,000 queued posts." }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "Choose between 1 and 1,000 posts." }, { status: 400 });
       }
 
       const targets = new Map<string, QueueBatchTarget>();
       for (const target of body.targets) {
         if (typeof target?.id !== "string" || !/^[a-z\d-]{1,100}$/i.test(target.id) ||
-          typeof target.scheduledFor !== "string" || !Number.isFinite(Date.parse(target.scheduledFor))) {
+          typeof target.scheduledFor !== "string" || !Number.isFinite(Date.parse(target.scheduledFor)) ||
+          (target.status !== undefined && !["queued", "failed", "posted"].includes(target.status))) {
           return NextResponse.json({ ok: false, error: "The selection contains an invalid queue item." }, { status: 400 });
         }
-        targets.set(target.id, { id: target.id, scheduledFor: target.scheduledFor });
+        targets.set(target.id, { id: target.id, scheduledFor: target.scheduledFor, status: target.status });
       }
 
       const changed = await updateQueuedBatch(
         [...targets.values()],
-        action === "approve-batch" ? "approve" : "remove",
+        batchAction,
         body.allowOverdue === true
       );
       return NextResponse.json({ ok: true, changed, skipped: targets.size - changed.length });

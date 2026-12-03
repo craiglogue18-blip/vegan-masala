@@ -38,6 +38,7 @@ export type QueueItem = {
   retryable?: boolean;
   platformResponseId?: string | null;
   publishedUrl?: string | null;
+  hiddenFromHistory?: boolean;
   contentType?: QueueContentType;
   kind?: QueueContentKind;
   assetType?: QueueAssetType;
@@ -303,11 +304,12 @@ export async function claimQueueItemForPublishing(item: QueueItem): Promise<Queu
   `, [itemKey(item.id), lockKey(item.id)], [item.scheduledFor]);
 }
 
-export type QueueBatchTarget = { id: string; scheduledFor: string };
+export type QueueBatchTarget = { id: string; scheduledFor: string; status?: QueueStatus };
+export type QueueBatchAction = "approve" | "remove" | "retry" | "hide" | "restore";
 
 export async function updateQueuedBatch(
   targets: QueueBatchTarget[],
-  action: "approve" | "remove",
+  action: QueueBatchAction,
   allowOverdue: boolean
 ): Promise<string[]> {
   const now = new Date().toISOString();
@@ -316,17 +318,36 @@ export async function updateQueuedBatch(
     const keys = targets.flatMap(({ id }) => [itemKey(id), lockKey(id)]);
     return redis.eval<[string, string, string, string], string[]>(`
       local changed = {}
+      local action = ARGV[2]
       for i, target in ipairs(cjson.decode(ARGV[1])) do
         local key = KEYS[2 * i - 1]
         local raw = redis.call('GET', key)
         if raw and redis.call('EXISTS', KEYS[2 * i]) == 0 then
           local item = cjson.decode(raw)
-          if item.status == 'queued' and item.scheduledFor == target.scheduledFor then
-            if ARGV[2] == 'remove' then
+          if item.status == (target.status or 'queued') and item.scheduledFor == target.scheduledFor then
+            local update = false
+            if action == 'remove' and (item.status == 'queued' or item.status == 'failed') then
               redis.call('DEL', key)
               table.insert(changed, target.id)
-            elseif item.requiresApproval == true and (ARGV[3] == 'yes' or item.scheduledFor > ARGV[4]) then
+            elseif action == 'approve' and item.status == 'queued' and item.requiresApproval == true and (ARGV[3] == 'yes' or item.scheduledFor > ARGV[4]) then
               item.requiresApproval = false
+              update = true
+            elseif action == 'retry' and item.status == 'failed' then
+              for _, field in ipairs({'attemptedAt', 'completedAt', 'postedAt', 'error', 'errorCategory', 'retryable', 'platformResponseId', 'publishedUrl'}) do
+                item[field] = nil
+              end
+              item.status = 'queued'
+              item.attemptCount = 0
+              item.requiresApproval = true
+              update = true
+            elseif action == 'hide' and item.status == 'posted' and item.hiddenFromHistory ~= true then
+              item.hiddenFromHistory = true
+              update = true
+            elseif action == 'restore' and item.status == 'posted' and item.hiddenFromHistory == true then
+              item.hiddenFromHistory = nil
+              update = true
+            end
+            if update then
               redis.call('SET', key, cjson.encode(item))
               table.insert(changed, target.id)
             end
@@ -337,13 +358,30 @@ export async function updateQueuedBatch(
     `, keys, [JSON.stringify(targets), action, allowOverdue ? "yes" : "no", now]);
   }
 
-  const expected = new Map(targets.map(({ id, scheduledFor }) => [id, scheduledFor]));
+  const expected = new Map(targets.map(target => [target.id, target]));
   const changed: string[] = [];
   const items = readQueueFile().flatMap((item) => {
-    if (item.status !== "queued" || expected.get(item.id) !== item.scheduledFor) return [item];
-    if (action === "approve" && (!item.requiresApproval || (!allowOverdue && item.scheduledFor <= now))) return [item];
+    const target = expected.get(item.id);
+    if (!target || (target.status ?? "queued") !== item.status || target.scheduledFor !== item.scheduledFor) return [item];
+
+    if (action === "remove" && (item.status === "queued" || item.status === "failed")) {
+      changed.push(item.id);
+      return [];
+    }
+
+    let updated: QueueItem | undefined;
+    if (action === "approve" && item.status === "queued" && item.requiresApproval && (allowOverdue || item.scheduledFor > now)) {
+      updated = { ...item, requiresApproval: false };
+    } else if (action === "retry" && item.status === "failed") {
+      updated = { ...resetAttemptMetadata(item), status: "queued", attemptCount: 0, requiresApproval: true };
+    } else if (action === "hide" && item.status === "posted" && !item.hiddenFromHistory) {
+      updated = { ...item, hiddenFromHistory: true };
+    } else if (action === "restore" && item.status === "posted" && item.hiddenFromHistory) {
+      updated = { ...item, hiddenFromHistory: undefined };
+    }
+    if (!updated) return [item];
     changed.push(item.id);
-    return action === "remove" ? [] : [{ ...item, requiresApproval: false }];
+    return [updated];
   });
   if (changed.length) writeQueueFile(items);
   return changed;
