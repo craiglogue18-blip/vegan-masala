@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useAutosavedAdminDraft } from "@/lib/admin/useAutosavedAdminDraft";
+import type { QueueBatchAction } from "@/lib/social/core/queue";
 
 type QueuePlatform = "instagram" | "pinterest" | "facebook" | "tiktok" | "youtube";
 type QueueStatus = "queued" | "posted" | "failed";
@@ -36,6 +37,7 @@ type QueueItem = {
   attemptedAt?: string;
   platformResponseId?: string | null;
   publishedUrl?: string | null;
+  hiddenFromHistory?: boolean;
 };
 
 type SlugOption = {
@@ -201,7 +203,8 @@ export default function SocialQueuePage() {
   const [awaitingOnly, setAwaitingOnly] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
-  const [batchMessage, setBatchMessage] = useState("");
+  const [batchStatus, setBatchStatus] = useState<{ section: QueueStatus; message: string } | null>(null);
+  const [showHiddenPosts, setShowHiddenPosts] = useState(false);
   const [rescheduleId, setRescheduleId] = useState("");
   const [newSchedule, setNewSchedule] = useState("");
   const [scheduleError, setScheduleError] = useState("");
@@ -322,6 +325,10 @@ export default function SocialQueuePage() {
     () => queueItems.filter((item) => item.status === "posted"),
     [queueItems]
   );
+  const visiblePosted = postedItems.filter(item => Boolean(item.hiddenFromHistory) === showHiddenPosts);
+  const hiddenPostCount = postedItems.filter(item => item.hiddenFromHistory).length;
+  const selectedFailed = failedItems.filter(item => selectedIds.has(item.id));
+  const selectedPosted = visiblePosted.filter(item => selectedIds.has(item.id));
 
   const upcomingItems = useMemo(
     () => queuedItems
@@ -888,27 +895,32 @@ export default function SocialQueuePage() {
     });
   }
 
-  async function runBatch(action: "approve" | "remove", items: QueueItem[]) {
+  async function runBatch(action: QueueBatchAction, items: QueueItem[]) {
     if (!items.length || batchBusy || queueReadFailed) return;
     const count = items.length;
-    const posts = `${count} queued post${count === 1 ? "" : "s"}`;
-    const overdue = items.filter(item => Date.parse(item.scheduledFor) <= Date.now()).length;
-    const question = action === "remove"
-      ? `Remove ${posts}? This will delete their entries from the queue.`
-      : overdue
+    const section = items[0].status;
+    const posts = `${count} ${section} post${count === 1 ? "" : "s"}`;
+    const overdue = action === "approve" ? items.filter(item => Date.parse(item.scheduledFor) <= Date.now()).length : 0;
+    const confirmation = {
+      approve: overdue
         ? `Approve ${posts}? ${overdue} ${overdue === 1 ? "is" : "are"} overdue and may publish on the next queue run. You can change the dates first.`
-        : `Approve ${posts} to publish at their scheduled times?`;
-    if (!confirm(question)) return;
+        : `Approve ${posts} to publish at their scheduled times?`,
+      remove: `Remove ${posts}? This will delete their entries from the queue.`,
+      retry: `Return ${posts} to the approval queue? Review their dates before approving them again.`,
+      hide: `Hide ${posts} from Posted Recently? The published posts and reporting history will be kept.`,
+      restore: "",
+    }[action];
+    if (confirmation && !confirm(confirmation)) return;
 
     setBatchBusy(true);
-    setBatchMessage("");
+    setBatchStatus({ section, message: "Updating the queue…" });
     try {
       const response = await fetch("/api/admin/social/queue", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: action === "approve" ? "approve-batch" : "remove-batch",
-          targets: items.map(({ id, scheduledFor }) => ({ id, scheduledFor })),
+          action: `${action}-batch`,
+          targets: items.map(({ id, scheduledFor, status }) => ({ id, scheduledFor, status })),
           allowOverdue: overdue > 0,
         }),
       });
@@ -918,10 +930,11 @@ export default function SocialQueuePage() {
       }
       const changed = new Set<string>(result.changed);
       setSelectedIds(previous => new Set([...previous].filter(id => !changed.has(id))));
-      const resultText = `${action === "approve" ? "Approved" : "Removed"} ${changed.size} of ${count} posts.`;
-      setBatchMessage(result.skipped ? `${resultText} The remaining posts changed or are being published. Check the refreshed queue and try again if needed.` : resultText);
+      const verb = { approve: "Approved", remove: "Removed", retry: "Returned to approval:", hide: "Hidden", restore: "Restored" }[action];
+      const resultText = `${verb} ${changed.size} of ${count} posts.`;
+      setBatchStatus({ section, message: result.skipped ? `${resultText} Some posts have changed or are in use. Check the refreshed queue before retrying.` : resultText });
     } catch (error) {
-      setBatchMessage(`${(error as Error).message} Check the refreshed queue before retrying.`);
+      setBatchStatus({ section, message: `${(error as Error).message} Check the refreshed queue before retrying.` });
     } finally {
       await loadQueue();
       setBatchBusy(false);
@@ -1162,8 +1175,7 @@ export default function SocialQueuePage() {
           <div>{renderAssetPreview(item)}</div>
 
           <div>
-            {item.status === "queued" && (
-              <label className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-white">
+            <label className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-white">
                 <input
                   type="checkbox"
                   className="h-4 w-4 accent-[var(--brand-gold)]"
@@ -1172,8 +1184,7 @@ export default function SocialQueuePage() {
                   onChange={event => toggleSelection(item.id, event.currentTarget.checked)}
                 />
                 <span>Select post<span className="sr-only"> {item.title || item.slug} on {item.platform}</span></span>
-              </label>
-            )}
+            </label>
             <div className="flex flex-wrap gap-2">
               <span
                 className={`rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] ${platformClasses(
@@ -1932,7 +1943,7 @@ export default function SocialQueuePage() {
               </button>
             </div>
             <p className="mt-2 text-sm text-[var(--text-soft)]" role="status">
-              {batchBusy ? "Updating the queue…" : batchMessage}
+              {batchStatus?.section === "queued" ? batchStatus.message : ""}
             </p>
             <div className="mt-5 space-y-4">
               {visibleQueued.length ? (
@@ -1955,6 +1966,21 @@ export default function SocialQueuePage() {
               </span>
             </div>
 
+            <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Failed post actions">
+              <span className="w-full text-sm text-[var(--text-soft)]">{selectedFailed.length} selected</span>
+              <button type="button" disabled={batchBusy || queueReadFailed || !selectedFailed.length} onClick={() => void runBatch("retry", selectedFailed)} className="rounded-lg bg-[var(--brand-gold)] px-3 py-2 text-sm font-bold text-black disabled:opacity-50">
+                Retry selected
+              </button>
+              <button type="button" disabled={batchBusy || queueReadFailed || !failedItems.length} onClick={() => void runBatch("retry", failedItems)} className="rounded-lg border border-[var(--brand-gold)]/50 px-3 py-2 text-sm font-bold text-[var(--brand-gold)] disabled:opacity-50">
+                Retry all ({failedItems.length})
+              </button>
+              <button type="button" disabled={batchBusy || queueReadFailed || !selectedFailed.length} onClick={() => void runBatch("remove", selectedFailed)} className="rounded-lg border border-red-500/50 px-3 py-2 text-sm font-bold text-red-200 disabled:opacity-50">
+                Remove selected
+              </button>
+            </div>
+            <p className="mt-2 text-sm text-[var(--text-soft)]" role="status">
+              {batchStatus?.section === "failed" ? batchStatus.message : "Bulk retries go back to Awaiting approval."}
+            </p>
             <div className="mt-5 space-y-4">
               {failedItems.length ? (
                 failedItems.map((item) => renderItemCard(item))
@@ -1969,19 +1995,37 @@ export default function SocialQueuePage() {
           <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8">
             <div className="flex items-center justify-between gap-4">
               <h2 className="text-xl font-bold text-[var(--brand-gold)]">
-                Posted Recently
+                {showHiddenPosts ? "Hidden posted items" : "Posted Recently"}
               </h2>
               <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-300">
-                {postedItems.length}
+                {visiblePosted.length}
               </span>
             </div>
 
+            <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Posted item actions">
+              <span className="w-full text-sm text-[var(--text-soft)]">{selectedPosted.length} selected</span>
+              <button type="button" disabled={batchBusy || queueReadFailed || !selectedPosted.length} onClick={() => void runBatch(showHiddenPosts ? "restore" : "hide", selectedPosted)} className="rounded-lg bg-[var(--brand-gold)] px-3 py-2 text-sm font-bold text-black disabled:opacity-50">
+                {showHiddenPosts ? "Restore selected" : "Hide selected"}
+              </button>
+              <button type="button" disabled={batchBusy || queueReadFailed || !visiblePosted.length} onClick={() => void runBatch(showHiddenPosts ? "restore" : "hide", visiblePosted)} className="rounded-lg border border-[var(--brand-gold)]/50 px-3 py-2 text-sm font-bold text-[var(--brand-gold)] disabled:opacity-50">
+                {showHiddenPosts ? "Restore all" : "Hide all"} ({visiblePosted.length})
+              </button>
+              {(showHiddenPosts || hiddenPostCount > 0) && <button type="button" disabled={batchBusy} onClick={() => {
+                setSelectedIds(previous => new Set([...previous].filter(id => !postedItems.some(item => item.id === id))));
+                setShowHiddenPosts(value => !value);
+              }} className="rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
+                {showHiddenPosts ? "Show recent posts" : `Show hidden (${hiddenPostCount})`}
+              </button>}
+            </div>
+            <p className="mt-2 text-sm text-[var(--text-soft)]" role="status">
+              {batchStatus?.section === "posted" ? batchStatus.message : "Hiding items only changes this list."}
+            </p>
             <div className="mt-5 space-y-4">
-              {postedItems.length ? (
-                postedItems.map((item) => renderItemCard(item))
+              {visiblePosted.length ? (
+                visiblePosted.map((item) => renderItemCard(item))
               ) : (
                 <div className="rounded-xl border border-[var(--border)] bg-black/20 px-4 py-10 text-center text-sm text-[var(--text-soft)]">
-                  No posted items yet.
+                  {showHiddenPosts ? "No hidden posted items." : "No visible posted items."}
                 </div>
               )}
             </div>

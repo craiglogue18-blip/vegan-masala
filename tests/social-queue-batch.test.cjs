@@ -58,3 +58,28 @@ test("bulk removal preserves posted and rescheduled items and prevents a stale p
   assert.deepEqual(queue.read(), [posted, moved]);
   assert.equal(await queue.claimQueueItemForPublishing(remove), null);
 });
+
+test("failed posts can be removed or returned to approval without publishing overdue retries", async () => {
+  const failed = { id: "retry", status: "failed", scheduledFor: past, requiresApproval: false,
+    error: "Previous attempt failed", attemptCount: 3, attemptedAt: past };
+  const remove = { id: "remove-failed", status: "failed", scheduledFor: past };
+  const queue = loadQueue([failed, remove]);
+  assert.deepEqual(Array.from(await queue.updateQueuedBatch([failed], "retry", false)), ["retry"]);
+  assert.deepEqual(queue.read()[0], {
+    id: "retry", status: "queued", scheduledFor: past, requiresApproval: true, attemptCount: 0,
+  });
+  assert.deepEqual(Array.from(await queue.dueQueueItems()), []);
+  assert.deepEqual(Array.from(await queue.updateQueuedBatch([failed, remove], "remove", false)), ["remove-failed"]);
+  assert.equal(queue.read().length, 1);
+});
+
+test("posted entries can be hidden and restored without removing the publishing record", async () => {
+  const posted = { id: "posted", status: "posted", scheduledFor: past,
+    publishedUrl: "https://example.test/post", postedAt: past };
+  const queue = loadQueue([posted]);
+  assert.deepEqual(Array.from(await queue.updateQueuedBatch([posted], "hide", false)), ["posted"]);
+  assert.deepEqual(queue.read(), [{ ...posted, hiddenFromHistory: true }]);
+  assert.deepEqual(Array.from(await queue.updateQueuedBatch([posted], "remove", false)), []);
+  assert.deepEqual(Array.from(await queue.updateQueuedBatch([posted], "restore", false)), ["posted"]);
+  assert.deepEqual(queue.read(), [posted]);
+});
