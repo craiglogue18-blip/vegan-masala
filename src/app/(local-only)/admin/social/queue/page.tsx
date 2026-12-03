@@ -199,6 +199,9 @@ export default function SocialQueuePage() {
   const [queueItems, setQueueItems] = useState<QueueItem[]>([]);
   const [queueReadFailed, setQueueReadFailed] = useState(false);
   const [awaitingOnly, setAwaitingOnly] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchMessage, setBatchMessage] = useState("");
   const [rescheduleId, setRescheduleId] = useState("");
   const [newSchedule, setNewSchedule] = useState("");
   const [scheduleError, setScheduleError] = useState("");
@@ -305,6 +308,10 @@ export default function SocialQueuePage() {
     () => queueItems.filter((item) => item.status === "queued"),
     [queueItems]
   );
+  const visibleQueued = queuedItems.filter(item => !awaitingOnly || item.requiresApproval);
+  const selectedQueued = visibleQueued.filter(item => selectedIds.has(item.id));
+  const pendingApproval = queuedItems.filter(item => item.requiresApproval);
+  const selectedPending = selectedQueued.filter(item => item.requiresApproval);
 
   const failedItems = useMemo(
     () => queueItems.filter((item) => item.status === "failed"),
@@ -872,6 +879,55 @@ export default function SocialQueuePage() {
     }
   }
 
+  function toggleSelection(id: string, checked: boolean) {
+    setSelectedIds(previous => {
+      const next = new Set(previous);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  async function runBatch(action: "approve" | "remove", items: QueueItem[]) {
+    if (!items.length || batchBusy || queueReadFailed) return;
+    const count = items.length;
+    const posts = `${count} queued post${count === 1 ? "" : "s"}`;
+    const overdue = items.filter(item => Date.parse(item.scheduledFor) <= Date.now()).length;
+    const question = action === "remove"
+      ? `Remove ${posts}? This will delete their entries from the queue.`
+      : overdue
+        ? `Approve ${posts}? ${overdue} ${overdue === 1 ? "is" : "are"} overdue and may publish on the next queue run. You can change the dates first.`
+        : `Approve ${posts} to publish at their scheduled times?`;
+    if (!confirm(question)) return;
+
+    setBatchBusy(true);
+    setBatchMessage("");
+    try {
+      const response = await fetch("/api/admin/social/queue", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: action === "approve" ? "approve-batch" : "remove-batch",
+          targets: items.map(({ id, scheduledFor }) => ({ id, scheduledFor })),
+          allowOverdue: overdue > 0,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(result?.changed)) {
+        throw new Error(result?.error || "Could not update the selected posts.");
+      }
+      const changed = new Set<string>(result.changed);
+      setSelectedIds(previous => new Set([...previous].filter(id => !changed.has(id))));
+      const resultText = `${action === "approve" ? "Approved" : "Removed"} ${changed.size} of ${count} posts.`;
+      setBatchMessage(result.skipped ? `${resultText} The remaining posts changed or are being published. Check the refreshed queue and try again if needed.` : resultText);
+    } catch (error) {
+      setBatchMessage(`${(error as Error).message} Check the refreshed queue before retrying.`);
+    } finally {
+      await loadQueue();
+      setBatchBusy(false);
+    }
+  }
+
   async function itemAction(
     id: string,
     action: "post-now" | "retry" | "delete" | "approve" | "hold"
@@ -1094,7 +1150,7 @@ export default function SocialQueuePage() {
   }
 
   function renderItemCard(item: QueueItem) {
-    const busy = itemActionLoadingId === item.id;
+    const busy = batchBusy || itemActionLoadingId === item.id;
     const publishedPostHref = publishedPostUrl(item);
 
     return (
@@ -1106,6 +1162,18 @@ export default function SocialQueuePage() {
           <div>{renderAssetPreview(item)}</div>
 
           <div>
+            {item.status === "queued" && (
+              <label className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-white">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-[var(--brand-gold)]"
+                  checked={selectedIds.has(item.id)}
+                  disabled={busy || queueReadFailed}
+                  onChange={event => toggleSelection(item.id, event.currentTarget.checked)}
+                />
+                <span>Select post<span className="sr-only"> {item.title || item.slug} on {item.platform}</span></span>
+              </label>
+            )}
             <div className="flex flex-wrap gap-2">
               <span
                 className={`rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] ${platformClasses(
@@ -1841,16 +1909,34 @@ export default function SocialQueuePage() {
                 {awaitingOnly ? "Awaiting approval" : "Queued"}
               </h2>
               <span className="rounded-full border border-yellow-500/40 bg-yellow-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-yellow-300">
-                {queuedItems.filter(item => !awaitingOnly || item.requiresApproval).length}
+                {visibleQueued.length}
               </span>
             </div>
 
-            <button type="button" aria-pressed={awaitingOnly} onClick={() => setAwaitingOnly(value => !value)} className="mt-3 rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-[var(--brand-gold)]">
+            <button type="button" aria-pressed={awaitingOnly} disabled={batchBusy} onClick={() => {
+              setAwaitingOnly(value => !value);
+              setSelectedIds(new Set());
+            }} className="mt-3 rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-[var(--brand-gold)]">
               {awaitingOnly ? "Show all queued posts" : "Show posts awaiting approval"}
             </button>
+            <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Queued post actions">
+              <span className="w-full text-sm text-[var(--text-soft)]">{selectedQueued.length} selected</span>
+              <button type="button" disabled={batchBusy || queueReadFailed || !selectedPending.length} onClick={() => void runBatch("approve", selectedPending)} className="rounded-lg bg-[var(--brand-gold)] px-3 py-2 text-sm font-bold text-black disabled:opacity-50">
+                Approve selected
+              </button>
+              <button type="button" disabled={batchBusy || queueReadFailed || !pendingApproval.length} onClick={() => void runBatch("approve", pendingApproval)} className="rounded-lg border border-[var(--brand-gold)]/50 px-3 py-2 text-sm font-bold text-[var(--brand-gold)] disabled:opacity-50">
+                Approve all ({pendingApproval.length})
+              </button>
+              <button type="button" disabled={batchBusy || queueReadFailed || !selectedQueued.length} onClick={() => void runBatch("remove", selectedQueued)} className="rounded-lg border border-red-500/50 px-3 py-2 text-sm font-bold text-red-200 disabled:opacity-50">
+                Remove selected
+              </button>
+            </div>
+            <p className="mt-2 text-sm text-[var(--text-soft)]" role="status">
+              {batchBusy ? "Updating the queue…" : batchMessage}
+            </p>
             <div className="mt-5 space-y-4">
-              {queuedItems.some(item => !awaitingOnly || item.requiresApproval) ? (
-                queuedItems.filter(item => !awaitingOnly || item.requiresApproval).map((item) => renderItemCard(item))
+              {visibleQueued.length ? (
+                visibleQueued.map((item) => renderItemCard(item))
               ) : (
                 <div className="rounded-xl border border-[var(--border)] bg-black/20 px-4 py-10 text-center text-sm text-[var(--text-soft)]">
                   {queueReadFailed ? "Queue unavailable." : awaitingOnly ? "No posts awaiting approval." : "No queued items."}
