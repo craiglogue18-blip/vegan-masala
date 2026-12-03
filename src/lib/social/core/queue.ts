@@ -280,10 +280,73 @@ export async function dueQueueItems(): Promise<QueueItem[]> {
 
   const claimed: QueueItem[] = [];
   for (const item of due) {
-    const lock = await redis.set(lockKey(item.id), "1", { nx: true, ex: 300 });
-    if (lock === "OK") claimed.push(item);
+    const current = await claimQueueItemForPublishing(item);
+    if (current) claimed.push(current);
   }
   return claimed;
+}
+
+export async function claimQueueItemForPublishing(item: QueueItem): Promise<QueueItem | null> {
+  const redis = getRedis();
+  if (!redis) {
+    const current = readQueueFile().find((entry) => entry.id === item.id);
+    return current?.status === "queued" && !current.requiresApproval &&
+      current.scheduledFor === item.scheduledFor ? current : null;
+  }
+  return redis.eval<[string], QueueItem | null>(`
+    local raw = redis.call('GET', KEYS[1])
+    if not raw then return nil end
+    local item = cjson.decode(raw)
+    if item.status ~= 'queued' or item.requiresApproval == true or item.scheduledFor ~= ARGV[1] then return nil end
+    if not redis.call('SET', KEYS[2], '1', 'NX', 'EX', 300) then return nil end
+    return raw
+  `, [itemKey(item.id), lockKey(item.id)], [item.scheduledFor]);
+}
+
+export type QueueBatchTarget = { id: string; scheduledFor: string };
+
+export async function updateQueuedBatch(
+  targets: QueueBatchTarget[],
+  action: "approve" | "remove",
+  allowOverdue: boolean
+): Promise<string[]> {
+  const now = new Date().toISOString();
+  const redis = getRedis();
+  if (redis) {
+    const keys = targets.flatMap(({ id }) => [itemKey(id), lockKey(id)]);
+    return redis.eval<[string, string, string, string], string[]>(`
+      local changed = {}
+      for i, target in ipairs(cjson.decode(ARGV[1])) do
+        local key = KEYS[2 * i - 1]
+        local raw = redis.call('GET', key)
+        if raw and redis.call('EXISTS', KEYS[2 * i]) == 0 then
+          local item = cjson.decode(raw)
+          if item.status == 'queued' and item.scheduledFor == target.scheduledFor then
+            if ARGV[2] == 'remove' then
+              redis.call('DEL', key)
+              table.insert(changed, target.id)
+            elseif item.requiresApproval == true and (ARGV[3] == 'yes' or item.scheduledFor > ARGV[4]) then
+              item.requiresApproval = false
+              redis.call('SET', key, cjson.encode(item))
+              table.insert(changed, target.id)
+            end
+          end
+        end
+      end
+      return changed
+    `, keys, [JSON.stringify(targets), action, allowOverdue ? "yes" : "no", now]);
+  }
+
+  const expected = new Map(targets.map(({ id, scheduledFor }) => [id, scheduledFor]));
+  const changed: string[] = [];
+  const items = readQueueFile().flatMap((item) => {
+    if (item.status !== "queued" || expected.get(item.id) !== item.scheduledFor) return [item];
+    if (action === "approve" && (!item.requiresApproval || (!allowOverdue && item.scheduledFor <= now))) return [item];
+    changed.push(item.id);
+    return action === "remove" ? [] : [{ ...item, requiresApproval: false }];
+  });
+  if (changed.length) writeQueueFile(items);
+  return changed;
 }
 
 export async function findQueueItemById(id: string): Promise<QueueItem | null> {

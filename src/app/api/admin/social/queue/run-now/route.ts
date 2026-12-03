@@ -8,6 +8,7 @@ import { readAdminRevisions } from "@/lib/publisher/adminStorage";
 
 import {
   dueQueueItems,
+  claimQueueItemForPublishing,
   findQueueItemById,
   classifyQueueFailure,
   markQueueItemFailedWithMetadata,
@@ -176,7 +177,11 @@ export async function POST(req: Request) {
     if (selected?.platform === "tiktok" && body?.confirmTikTok !== true) {
       return NextResponse.json({ ok: false, error: "TikTok publishing requires explicit approval" }, { status: 400 });
     }
-    const due = selected ? [selected] : await dueQueueItems();
+    const claimed = selected ? await claimQueueItemForPublishing(selected) : null;
+    if (selected && !claimed) {
+      return NextResponse.json({ ok: false, error: "Post changed or is already being published. Refresh the queue." }, { status: 409 });
+    }
+    const due = claimed ? [claimed] : await dueQueueItems();
     let count = 0;
 
     const results: Array<{
