@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAutosavedAdminDraft } from "@/lib/admin/useAutosavedAdminDraft";
 import type { QueueBatchAction } from "@/lib/social/core/queue";
+import { isRecipePost } from "@/lib/social/core/recipe-post";
 
 type QueuePlatform = "instagram" | "pinterest" | "facebook" | "tiktok" | "youtube";
 type QueueStatus = "queued" | "posted" | "failed";
@@ -1249,7 +1250,7 @@ export default function SocialQueuePage() {
   function renderItemCard(item: QueueItem) {
     const busy = batchBusy || itemActionLoadingId === item.id;
     const publishedPostHref = publishedPostUrl(item);
-    const canFeature = (item.status === "queued" || item.status === "posted")
+    const canFeature = isRecipePost(item) && (item.status === "queued" || item.status === "posted")
       && homepagePicks?.eligible.some(recipe => recipe.slug === item.slug);
     const isFeatured = homepagePicks?.picks.includes(item.slug);
 

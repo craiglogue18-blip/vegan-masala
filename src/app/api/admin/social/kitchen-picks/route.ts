@@ -3,6 +3,7 @@ import { authorize } from "@/lib/publisher/auth";
 import { configured, publishedRecipes } from "@/lib/publisher/content";
 import { getPublicRecipes } from "@/lib/recipes";
 import { findQueueItemById } from "@/lib/social/core/queue";
+import { isRecipePost } from "@/lib/social/core/recipe-post";
 import { KITCHEN_SHOWCASE_TAG, readKitchenPicks, updateKitchenPick } from "@/lib/kitchen-showcase";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -40,9 +41,9 @@ export async function PATCH(req: Request) {
         return Response.json({ error: "Choose a recipe post from the queue." }, { status: 400, headers });
       }
       const [item, eligible] = await Promise.all([findQueueItemById(body.id), eligibleRecipes()]);
-      if (!item || item.slug !== slug || !["queued", "posted"].includes(item.status)
+      if (!item || item.slug !== slug || !["queued", "posted"].includes(item.status) || !isRecipePost(item)
         || !eligible.some(recipe => recipe.slug === slug)) {
-        return Response.json({ error: "Only queued or posted items for public recipes with a cooking video can be featured." }, { status: 409, headers });
+        return Response.json({ error: "Choose a queued or published post that links directly to the public recipe and its cooking video." }, { status: 409, headers });
       }
     }
     const picks = await updateKitchenPick(slug, action);

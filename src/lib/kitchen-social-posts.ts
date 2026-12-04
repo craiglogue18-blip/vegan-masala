@@ -3,6 +3,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { configured } from "@/lib/publisher/content";
 import { allQueueItems, type QueueItem } from "@/lib/social/core/queue";
+import { isRecipePost } from "@/lib/social/core/recipe-post";
 
 const POST_LINKS = {
   facebook: { name: "Facebook", hosts: ["www.facebook.com", "facebook.com", "m.facebook.com"], path: /^\/(?:reels?\/\d+|[\w.]+\/(?:posts|videos)\/[\w-]+)\/?$/ },
@@ -45,7 +46,7 @@ function postLink(item: QueueItem): KitchenSocialPost | null {
 
 export function selectKitchenSocialPosts(slugs: string[], queue: QueueItem[]) {
   const allowed = new Set(slugs);
-  const newestFirst = queue.filter(item => item.status === "posted" && allowed.has(item.slug))
+  const newestFirst = queue.filter(item => item.status === "posted" && allowed.has(item.slug) && isRecipePost(item))
     .sort((a, b) => (b.postedAt || b.scheduledFor).localeCompare(a.postedAt || a.scheduledFor));
   const result = new Map<string, KitchenSocialPost[]>();
   for (const item of newestFirst) {
@@ -72,7 +73,7 @@ const cachedSocialPosts = unstable_cache(async (slugs: string[]) => {
   } finally {
     if (timer) clearTimeout(timer);
   }
-}, ["homepage-kitchen-social-posts-v1"], { revalidate: 300 });
+}, ["homepage-kitchen-social-posts-v2"], { revalidate: 300 });
 
 export async function readKitchenSocialPosts(slugs: string[]): Promise<Record<string, KitchenSocialPost[]>> {
   if (!slugs.length || !configured()) return {};
