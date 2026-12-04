@@ -212,6 +212,8 @@ function SelectAllPosts({ label, total, selected, disabled, onChange }: {
   );
 }
 
+type HomepagePicks = { picks: string[]; eligible: { slug: string; title: string }[] };
+
 export default function SocialQueuePage() {
   const [queueGroup, setQueueGroup] = useState<QueueGroup>("recipe");
   const [queueRecipeSlug, setQueueRecipeSlug] = useState("");
@@ -225,6 +227,10 @@ export default function SocialQueuePage() {
   const [queueCaption, setQueueCaption] = useState("");
 
   const [queueItems, setQueueItems] = useState<QueueItem[]>([]);
+  const [homepagePicks, setHomepagePicks] = useState<HomepagePicks | null>(null);
+  const [homepagePicksBusy, setHomepagePicksBusy] = useState(false);
+  const [homepagePicksError, setHomepagePicksError] = useState("");
+  const [homepagePicksMessage, setHomepagePicksMessage] = useState("");
   const [queueReadFailed, setQueueReadFailed] = useState(false);
   const [awaitingOnly, setAwaitingOnly] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -484,8 +490,49 @@ export default function SocialQueuePage() {
     }
   }
 
+  async function loadHomepagePicks() {
+    setHomepagePicksBusy(true);
+    setHomepagePicksError("");
+    setHomepagePicksMessage("");
+    try {
+      const res = await fetch("/api/admin/social/kitchen-picks", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data.picks) || !Array.isArray(data.eligible)) {
+        throw new Error(data.error || "Could not load homepage picks.");
+      }
+      setHomepagePicks(data);
+    } catch {
+      setHomepagePicksError("Could not load homepage picks. Try again.");
+    } finally {
+      setHomepagePicksBusy(false);
+    }
+  }
+
+  async function updateHomepagePick(action: "feature" | "remove", slug: string, id?: string) {
+    setHomepagePicksBusy(true);
+    setHomepagePicksError("");
+    setHomepagePicksMessage("");
+    try {
+      const res = await fetch("/api/admin/social/kitchen-picks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, slug, id }),
+      });
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data.picks)) {
+        throw new Error(data.error || "Could not confirm the homepage update.");
+      }
+      setHomepagePicks(current => current && { ...current, picks: data.picks });
+      setHomepagePicksMessage(action === "feature" ? "Recipe featured on the homepage." : "Recipe removed from the homepage showcase.");
+    } catch (error) {
+      setHomepagePicksError(error instanceof Error ? error.message : "Could not confirm the homepage update.");
+    } finally {
+      setHomepagePicksBusy(false);
+    }
+  }
+
   async function refresh() {
-    await Promise.all([loadQueue(), loadSlugs(), loadBoards(), loadPlatformHealth()]);
+    await Promise.all([loadQueue(), loadSlugs(), loadBoards(), loadPlatformHealth(), loadHomepagePicks()]);
   }
 
   useEffect(() => {
@@ -1202,6 +1249,9 @@ export default function SocialQueuePage() {
   function renderItemCard(item: QueueItem) {
     const busy = batchBusy || itemActionLoadingId === item.id;
     const publishedPostHref = publishedPostUrl(item);
+    const canFeature = (item.status === "queued" || item.status === "posted")
+      && homepagePicks?.eligible.some(recipe => recipe.slug === item.slug);
+    const isFeatured = homepagePicks?.picks.includes(item.slug);
 
     return (
       <div
@@ -1367,6 +1417,16 @@ export default function SocialQueuePage() {
             ) : null}
 
             <div className="mt-4 flex flex-wrap gap-2">
+              {canFeature && (
+                <button
+                  type="button"
+                  disabled={busy || queueReadFailed || homepagePicksBusy || Boolean(homepagePicksError) || isFeatured}
+                  onClick={() => void updateHomepagePick("feature", item.slug, item.id)}
+                  className="rounded-lg border border-[var(--brand-gold)]/40 px-3 py-2 text-xs font-semibold text-[var(--brand-gold)] disabled:opacity-60"
+                >
+                  {isFeatured ? "Featured on homepage" : "Feature on homepage"}
+                </button>
+              )}
               {item.status === "queued" && <button type="button" disabled={busy} className="rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold text-white" onClick={() => {
                 setRescheduleId(item.id);
                 setNewSchedule(formatDateTimeLocal(new Date(Math.max(Date.parse(item.scheduledFor), Date.now() + 3600000))));
@@ -1565,6 +1625,46 @@ export default function SocialQueuePage() {
             )}
           </div>
         </div>
+      </section>
+
+      <section className="mt-6 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6" aria-labelledby="homepage-picks-heading">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="homepage-picks-heading" className="text-xl font-bold text-[var(--brand-gold)]">Homepage picks</h2>
+            <p className="mt-1 text-sm text-[var(--text-soft)]">Feature a post for a public recipe with a cooking video. New picks appear first and replace the last card when all three slots are filled.</p>
+          </div>
+          <a href="/#latest-from-craigs-kitchen" className="text-sm font-bold text-[var(--brand-gold)]">View homepage showcase →</a>
+        </div>
+        {homepagePicks && homepagePicks.picks.length > 0 ? (
+          <ol className="mt-4 grid gap-2 sm:grid-cols-3">
+            {homepagePicks.picks.map(slug => {
+              const title = homepagePicks.eligible.find(recipe => recipe.slug === slug)?.title;
+              return (
+                <li key={slug} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/20 px-3 py-2">
+                  <span className="break-words text-sm font-semibold text-white">{title || slug}{!title && " (unavailable)"}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${title || slug} from the homepage showcase`}
+                    disabled={homepagePicksBusy || Boolean(homepagePicksError)}
+                    onClick={() => void updateHomepagePick("remove", slug)}
+                    className="min-h-9 text-xs font-bold text-[var(--brand-gold)] hover:underline disabled:opacity-50"
+                  >Remove</button>
+                </li>
+              );
+            })}
+          </ol>
+        ) : homepagePicks ? (
+          <p className="mt-3 text-sm text-[var(--text-soft)]">No recipes are featured.</p>
+        ) : null}
+        {homepagePicksError && (
+          <p role="alert" className="mt-3 text-sm text-orange-200">
+            {homepagePicksError}{" "}
+            <button type="button" onClick={() => void loadHomepagePicks()} disabled={homepagePicksBusy} className="font-bold underline">Refresh picks</button>
+          </p>
+        )}
+        <p role="status" className="mt-1 text-sm text-[var(--text-soft)]">
+          {homepagePicksBusy ? "Updating homepage picks…" : homepagePicksMessage}
+        </p>
       </section>
 
       <section className="mt-6 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6">
