@@ -41,11 +41,6 @@ export const metadata: Metadata = {
   },
 };
 
-function minutes(prep?: number, cook?: number) {
-  const total = (prep ?? 0) + (cook ?? 0);
-  return total > 0 ? `${total} min` : null;
-}
-
 function getGuideImage(slug: string, image?: string) {
   if (image) return image;
   return `/images/guides/${slug}.png`;
@@ -58,14 +53,25 @@ export default async function Home() {
   ]);
   const guides = getAllGuides();
 
-  const featuredRecipes = recipes.slice(0, 3);
+  const recipeCards = recipes.slice(0, 40).flatMap((recipe) => {
+    const baseImage = recipe.image?.trim() || getRecipeImage(recipe.slug);
+    if (isPlaceholderImage(baseImage)) return [];
+    const image = recipe.imageVersion == null
+      ? baseImage
+      : `${baseImage}${baseImage.includes("?") ? "&" : "?"}v=${recipe.imageVersion}`;
+    return [{
+      slug: recipe.slug,
+      title: recipe.title,
+      description: recipe.description,
+      image,
+      totalMinutes: (recipe.prepMinutes ?? 0) + (recipe.cookMinutes ?? 0),
+    }];
+  });
+  const featuredRecipes = recipeCards.slice(0, 3);
   const featuredGuides = guides.slice(0, 3);
-  const trendingRecipes = recipes.slice(0, 40).map((recipe) => ({
-    slug: recipe.slug,
-    title: recipe.title,
+  const trendingRecipes = recipeCards.map((recipe) => ({
+    ...recipe,
     description: recipe.description || "A flavour-packed recipe from the Vegan Masala kitchen.",
-    image: getRecipeImage(recipe.slug),
-    totalMinutes: (recipe.prepMinutes || 0) + (recipe.cookMinutes || 0),
   }));
 
   const organizationJsonLd = {
@@ -249,10 +255,6 @@ export default async function Home() {
 
         <div className="mt-5 grid gap-5 lg:grid-cols-3">
           {featuredRecipes.map((recipe) => {
-            const img = getRecipeImage(recipe.slug);
-            const placeholder = isPlaceholderImage(img);
-            const time = minutes(recipe.prepMinutes, recipe.cookMinutes);
-
             return (
               <Link
                 key={recipe.slug}
@@ -261,18 +263,16 @@ export default async function Home() {
               >
                 <div className="relative h-60 w-full bg-black/25">
                   <Image
-                    src={img}
+                    src={recipe.image}
                     alt={recipe.title}
                     fill
-                    className={
-                      placeholder ? "object-contain p-10 opacity-90" : "object-cover"
-                    }
+                    className="object-cover"
                     sizes="(max-width: 1024px) 100vw, 33vw"
                   />
 
-                  {time ? (
+                  {recipe.totalMinutes > 0 ? (
                     <div className="absolute right-4 top-4 rounded-xl bg-[var(--brand-red)] px-3 py-1 text-xs font-extrabold text-white shadow">
-                      {time}
+                      {recipe.totalMinutes} min
                     </div>
                   ) : null}
                 </div>
