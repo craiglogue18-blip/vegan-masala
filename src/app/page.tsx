@@ -11,6 +11,7 @@ import DinnerPlanPromo from "@/components/DinnerPlanPromo";
 import TrendingRecipes from "@/components/TrendingRecipes";
 import RecipeVideoShowcase from "@/components/RecipeVideoShowcase";
 import { buildKitchenCards, readPublicKitchenPicks } from "@/lib/kitchen-showcase";
+import { readKitchenSocialPosts } from "@/lib/kitchen-social-posts";
 import EthicalShoppingSpotlight from "@/components/EthicalShoppingSpotlight";
 import HomepageApronFeature from "@/components/HomepageApronFeature";
 import PageIdentityLabel from "@/components/PageIdentityLabel";
@@ -47,9 +48,9 @@ function getGuideImage(slug: string, image?: string) {
 }
 
 export default async function Home() {
-  const [recipes, kitchenPicks] = await Promise.all([
+  const [recipes, kitchenCards] = await Promise.all([
     publishedRecipes(getPublicRecipes()),
-    readPublicKitchenPicks(),
+    readPublicKitchenPicks().then(async picks => ({ picks, posts: await readKitchenSocialPosts(picks) })),
   ]);
   const guides = getAllGuides();
 
@@ -295,7 +296,7 @@ export default async function Home() {
         </div>
       </section>
 
-      <RecipeVideoShowcase cards={buildKitchenCards(kitchenPicks, recipes)} />
+      <RecipeVideoShowcase cards={buildKitchenCards(kitchenCards.picks, recipes, kitchenCards.posts)} />
 
       <div className="mt-12">
         <DinnerPlanPromo placement="homepage" />

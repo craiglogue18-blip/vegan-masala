@@ -4,6 +4,7 @@ import { kv } from "@vercel/kv";
 import { unstable_cache } from "next/cache";
 import { configured } from "@/lib/publisher/content";
 import { getRecipeImage } from "@/lib/recipeimages";
+import type { KitchenSocialPost } from "@/lib/kitchen-social-posts";
 import type { Recipe } from "@/lib/recipes";
 
 export const KITCHEN_SHOWCASE_TAG = "homepage-kitchen-showcase";
@@ -26,6 +27,7 @@ export type KitchenShowcaseCard = {
   tip: string;
   image: string;
   imageAlt: string;
+  posts: KitchenSocialPost[];
 };
 
 function checkSlugs(value: unknown): string[] {
@@ -77,7 +79,11 @@ export async function updateKitchenPick(slug: string, action: "feature" | "remov
   return checkSlugs(saved);
 }
 
-export function buildKitchenCards(slugs: string[], publicRecipes: Recipe[]): KitchenShowcaseCard[] {
+export function buildKitchenCards(
+  slugs: string[],
+  publicRecipes: Recipe[],
+  socialPosts: Record<string, KitchenSocialPost[]>,
+): KitchenShowcaseCard[] {
   const recipes = new Map(publicRecipes.map(recipe => [recipe.slug, recipe]));
   return slugs.flatMap(slug => {
     const recipe = recipes.get(slug);
@@ -89,6 +95,7 @@ export function buildKitchenCards(slugs: string[], publicRecipes: Recipe[]): Kit
       tip: featuredTips[slug] || note?.heading || recipe.description || "Cook along with Craig and follow the written steps.",
       image: note?.image || getRecipeImage(slug),
       imageAlt: note?.imageAlt || recipe.title,
+      posts: Object.hasOwn(socialPosts, slug) ? socialPosts[slug] : [],
     }];
   });
 }
