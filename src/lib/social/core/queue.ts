@@ -94,9 +94,12 @@ async function redisQueueItems(redis: Redis): Promise<QueueItem[]> {
     keys.push(...batch);
   } while (cursor !== "0");
 
-  if (!keys.length) return [];
-  const values = await Promise.all(keys.map((key) => redis.get<QueueItem>(key)));
-  return values.filter((item): item is QueueItem => Boolean(item));
+  const reads: Promise<(QueueItem | null)[]>[] = [];
+  for (let start = 0; start < keys.length; start += 100) {
+    reads.push(redis.mget<(QueueItem | null)[]>(...keys.slice(start, start + 100)));
+  }
+  const batches = await Promise.all(reads);
+  return batches.flat().filter((item): item is QueueItem => Boolean(item));
 }
 
 function ensureDir() {
