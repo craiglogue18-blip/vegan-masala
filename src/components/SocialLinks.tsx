@@ -1,14 +1,14 @@
 import React from "react";
 
-type Platform = "instagram" | "tiktok" | "youtube" | "pinterest" | "facebook";
+export type SocialPlatform = "instagram" | "tiktok" | "youtube" | "pinterest" | "facebook";
 
 type SocialLink = {
-  platform: Platform;
+  platform: SocialPlatform;
   href: string;
   label: string;
 };
 
-function Icon({ platform }: { platform: Platform }) {
+export function SocialPlatformIcon({ platform }: { platform: SocialPlatform }) {
   const common = "h-5 w-5";
   switch (platform) {
     case "instagram":
@@ -72,7 +72,7 @@ export function SocialLinks({
           aria-label={l.label}
           title={l.label}
         >
-          <Icon platform={l.platform} />
+          <SocialPlatformIcon platform={l.platform} />
           {variant === "button" ? <span>{l.label}</span> : null}
         </a>
       ))}

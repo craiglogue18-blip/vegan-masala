@@ -10,9 +10,9 @@ const POST_LINKS = {
   pinterest: { name: "Pinterest", hosts: ["www.pinterest.com", "pinterest.com", "uk.pinterest.com"], path: /^\/pin\/\d+\/?$/ },
   youtube: { name: "YouTube", hosts: ["www.youtube.com", "youtube.com", "youtu.be"], path: /^\/(?:shorts\/[\w-]{11}|[\w-]{11})\/?$/ },
   tiktok: { name: "TikTok", hosts: ["www.tiktok.com", "tiktok.com"], path: /^\/@[\w.]+\/video\/\d+\/?$/ },
-};
+} as const satisfies Record<QueueItem["platform"], { name: string; hosts: readonly string[]; path: RegExp }>;
 
-export type KitchenSocialPost = { platform: string; href: string };
+export type KitchenSocialPost = { platform: (typeof POST_LINKS)[keyof typeof POST_LINKS]["name"]; href: string };
 
 function postLink(item: QueueItem): KitchenSocialPost | null {
   const platform = POST_LINKS[item.platform];
@@ -21,7 +21,8 @@ function postLink(item: QueueItem): KitchenSocialPost | null {
     const href = item.platform === "facebook"
       ? new URL(item.publishedUrl, "https://www.facebook.com")
       : new URL(item.publishedUrl);
-    if (href.protocol !== "https:" || href.username || href.password || href.port || !platform.hosts.includes(href.hostname)) return null;
+    const hosts: readonly string[] = platform.hosts;
+    if (href.protocol !== "https:" || href.username || href.password || href.port || !hosts.includes(href.hostname)) return null;
     const query = new URLSearchParams();
     if (item.platform === "youtube" && /^\/watch\/?$/.test(href.pathname)) {
       const videoId = href.searchParams.get("v");

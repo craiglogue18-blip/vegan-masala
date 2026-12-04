@@ -2,11 +2,39 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ExternalLink } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
+import { SocialPlatformIcon, type SocialPlatform } from "@/components/SocialLinks";
+import type { KitchenSocialPost } from "@/lib/kitchen-social-posts";
 import { recordEngagement } from "@/lib/dinner-plan-tracking";
 import type { KitchenShowcaseCard } from "@/lib/kitchen-showcase";
 
 const FACEBOOK_PAGE = "https://www.facebook.com/profile.php?id=61576464682288";
+
+const socialStyles = {
+  Facebook: { icon: "facebook", button: "border-[#438af9]/35 bg-[#162a43] hover:bg-[#1d3658]", mark: "bg-[#1877f2] text-white" },
+  Instagram: { icon: "instagram", button: "border-[#de638e]/35 bg-[#362033] hover:bg-[#472740]", mark: "bg-gradient-to-tr from-[#a93a25] via-[#b32567] to-[#762cac] text-white" },
+  Pinterest: { icon: "pinterest", button: "border-[#e95a68]/35 bg-[#3b2028] hover:bg-[#4d2530]", mark: "bg-[#bd081c] text-white" },
+  TikTok: { icon: "tiktok", button: "border-[#25f4ee]/35 bg-[#162e32] hover:bg-[#1b3c3f]", mark: "bg-[#0a1214] text-white [&>svg]:[filter:drop-shadow(1px_1px_0_#fe2c55)_drop-shadow(-1px_-1px_0_#25f4ee)]" },
+  YouTube: { icon: "youtube", button: "border-[#ff5962]/35 bg-[#3e2225] hover:bg-[#512a2e]", mark: "bg-[#cb1424] text-white" },
+} satisfies Record<KitchenSocialPost["platform"], { icon: SocialPlatform; button: string; mark: string }>;
+
+function SocialPostLink({ platform, href, label, name }: KitchenSocialPost & { label?: string; name: string }) {
+  const brand = socialStyles[platform];
+  return (
+    <a
+      href={href}
+      aria-label={name}
+      className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border py-1 pr-2 pl-1 text-sm leading-tight font-bold whitespace-nowrap text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-gold)] ${brand.button}`}
+    >
+      <span className={`grid size-7 shrink-0 place-items-center rounded-full [&>svg]:size-4 ${brand.mark}`}>
+        <SocialPlatformIcon platform={brand.icon} />
+      </span>
+      <span className="px-0.5">{label || platform}</span>
+      <ArrowUpRight size={13} className="shrink-0 text-white/65" aria-hidden="true" />
+    </a>
+  );
+}
+
 
 export default function RecipeVideoShowcase({ cards }: { cards: KitchenShowcaseCard[] }) {
   if (cards.length === 0) return null;
@@ -49,28 +77,33 @@ export default function RecipeVideoShowcase({ cards }: { cards: KitchenShowcaseC
                 <span className="mt-3 text-sm font-bold text-[var(--brand-gold)]">Watch and get the recipe →</span>
               </div>
             </Link>
-            <div className="flex flex-wrap gap-2 border-t border-[var(--border)] px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] bg-black/15 px-4 py-3">
               {card.posts.length ? card.posts.map(post => (
-                <a
+                <SocialPostLink
                   key={post.platform}
-                  href={post.href}
-                  aria-label={`View the ${card.title} post on ${post.platform}`}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-sm font-bold text-[var(--brand-gold)] hover:border-[var(--brand-gold)] hover:underline"
-                >
-                  View on {post.platform} <ExternalLink size={13} aria-hidden="true" />
-                </a>
+                  {...post}
+                  name={`View the ${card.title} post on ${post.platform}`}
+                />
               )) : (
-                <a href={FACEBOOK_PAGE} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--brand-gold)] hover:underline">
-                  Visit our Facebook page <ExternalLink size={13} aria-hidden="true" />
-                </a>
+                <SocialPostLink
+                  platform="Facebook"
+                  href={FACEBOOK_PAGE}
+                  label="Facebook page"
+                  name="Visit the Vegan Masala Facebook page"
+                />
               )}
             </div>
           </article>
         ))}
       </div>
-      <a href={FACEBOOK_PAGE} className="mt-5 inline-flex min-h-11 items-center text-sm font-bold text-[var(--brand-gold)] hover:underline">
-        Follow Vegan Masala on Facebook →
-      </a>
+      <div className="mt-5">
+        <SocialPostLink
+          platform="Facebook"
+          href={FACEBOOK_PAGE}
+          label="Follow on Facebook"
+          name="Follow Vegan Masala on Facebook"
+        />
+      </div>
     </section>
   );
 }
