@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { getPublicRecipes } from "@/lib/recipes";
+import { getWebsiteRecipes } from "@/lib/publisher/website";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const recipes = getPublicRecipes()
+  const recipes = (await getWebsiteRecipes())
     .map((recipe) => {
       const stepVideos = (recipe.stepVideos ?? []).filter(Boolean);
       return {

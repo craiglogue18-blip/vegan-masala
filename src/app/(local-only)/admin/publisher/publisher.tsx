@@ -13,7 +13,7 @@ export default function Publisher() {
   const [activeTab,setActiveTab]=useState<'details'|'media'|'ingredients'|'instructions'>('details');
   const uploadController=useRef<AbortController|null>(null);
   const [transfer,setTransfer]=useState<{name:string;size:number;loaded:number;percentage:number;phase:string}|null>(null);
-  const [recipes,setRecipes]=useState<{slug:string;title:string;archived?:boolean}[]>([]);
+  const [recipes,setRecipes]=useState<{slug:string;title:string;archived?:boolean;state?:string}[]>([]);
   const [recipeSearch,setRecipeSearch]=useState('');
   const [slug,setSlug]=useState('');
   const [content,setContent]=useState<Content>();
@@ -42,12 +42,12 @@ export default function Publisher() {
       }
       const question = action === 'archive'
         ? `Take “${selectedRecipe.title}” off the public site? Its saved content and media will be available to restore. Review any social posts that link to it.`
-        : `Restore “${selectedRecipe.title}” to the public site using its previously published content?`;
+        : `Restore “${selectedRecipe.title}”? Previously published recipes return to the website; unpublished recipes remain private drafts.`;
       if (!confirm(question)) return;
       const result = await api('/api/admin/publisher',{slug,action,publishedRevision:current.published?.revision || ''});
-      setRecipes(list => list.map(recipe => recipe.slug === slug ? {...recipe,archived:result.archived} : recipe));
+      setRecipes(list => list.map(recipe => recipe.slug === slug ? {...recipe,archived:result.archived,state:result.state} : recipe));
       setPublication(null);
-      setMessage(result.archived ? 'Recipe archived. Its public URL will return a not-found page after the cache refreshes.' : 'Recipe restored. Check the public page after the cache refreshes.');
+      setMessage(result.archived ? 'Recipe archived. Its public URL will return a not-found page after the cache refreshes.' : result.state==='draft' ? 'Recipe restored as a private draft. Preview and publish it when ready.' : 'Recipe restored. Check the public page after the cache refreshes.');
     } catch (error) {
       setMessage((error as Error).message);
     } finally {
@@ -94,7 +94,7 @@ export default function Publisher() {
     setBusy(true);setMessage('');
     if(action==='publish')setPublication({state:'publishing',message:'Saving this revision as the published update…'});
     try {const d=await api('/api/admin/publisher',{slug,action,content,revision});if(action==='draft'){setPublication(null);setRevision((d as Revision).revision);setDirty(false);setMessage('Draft saved. Preview before publishing.');}else {
-      setRecipes(prev=>prev.map(item=>item.slug===slug?{...item,title:content?.title || item.title}:item));
+      setRecipes(prev=>prev.map(item=>item.slug===slug?{...item,title:content?.title || item.title,state:'live'}:item));
       setPublication({state:'checking',message:'Your publication is saved. Checking the live website…'});
       setMessage('Your publication is saved. Checking the live website…');
       try{const verified=await api('/api/admin/publisher/deploy',{action:'verify',slug,revision});setPublication({state:verified.verified?'live':'pending',message:verified.message,url:verified.url});setMessage(verified.message);}catch{const message='Your publication is saved, but the live website could not be verified. Check the production page before assuming it is live.';setPublication({state:'pending',message});setMessage(message);}
@@ -149,7 +149,7 @@ export default function Publisher() {
   return <section className={styles.publisher}>
     <header className={styles.header}>
       <div><p className={styles.eyebrow}><Leaf size={14}/> VEGAN MASALA · YOUR RECIPE DESK</p><h1>Recipe Publisher<span>.</span></h1><p className={styles.subtitle}>A little polish. A fresh video. Ready for your readers.</p></div>
-      <div style={{display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}><Link href="/admin/publisher/videos">Video coverage report</Link><span className={styles.secure}><ShieldCheck size={15}/> Private workspace</span></div>
+      <div style={{display:"flex",alignItems:"center",gap:14,flexWrap:"wrap"}}><Link href="/admin/publisher/new">Add recipe</Link><Link href="/admin/publisher/videos">Video coverage report</Link><span className={styles.secure}><ShieldCheck size={15}/> Private workspace</span></div>
     </header>
     <div className={styles.selectorCard}>
       <div className={styles.selectorIcon}><Utensils size={22}/></div>
@@ -159,22 +159,23 @@ export default function Publisher() {
         <label htmlFor="publisher-recipe">Recipe to manage</label>
         <select id="publisher-recipe" disabled={busy} value={slug} onChange={e=>select(e.target.value)}>
           <option value="">{matchingRecipes.length ? 'Choose a recipe' : 'No matching recipes'}</option>
-          {matchingRecipes.map(recipe=><option key={recipe.slug} value={recipe.slug}>{recipe.title}{recipe.archived ? ' (archived)' : ''}</option>)}
+          {matchingRecipes.map(recipe=><option key={recipe.slug} value={recipe.slug}>{recipe.title}{recipe.archived ? ' (removed)' : recipe.state==='draft'?' (private draft)':''}</option>)}
         </select>
       </div>
       {content && selectedRecipe && <div className="flex flex-wrap items-center gap-3">
-        {selectedRecipe.archived ? <span className={styles.badge}>Archived</span> : <>
+        {selectedRecipe.archived ? <span className={styles.badge}>Removed from website</span> : selectedRecipe.state==='draft' ? <span className={styles.badge}>Private draft</span> : <>
           <a className={styles.pageLink} href={`/recipes/${slug}`} target="_blank" rel="noreferrer">View recipe <ArrowUpRight size={16}/></a>
           <Link className={styles.pageLink} href={`/admin/social/generate?recipe=${encodeURIComponent(slug)}`}>Create social post <ArrowUpRight size={16}/></Link>
         </>}
         <button type="button" className={styles.uploadButton} disabled={busy} onClick={()=>void changeVisibility()}>
-          {selectedRecipe.archived ? 'Restore recipe' : 'Archive recipe'}
+          {selectedRecipe.archived ? 'Restore recipe' : 'Remove from website'}
         </button>
       </div>}
     </div>
     {transfer&&<div className={styles.transfer} role="status" aria-live="polite"><div><strong>{transfer.phase==='done'?'Upload saved':transfer.phase==='saving'?'Saving uploaded media':['failed','save-failed'].includes(transfer.phase)?'Upload needs attention':transfer.phase==='cancelled'?'Upload cancelled':'Uploading media'}</strong><span>{transfer.name}</span></div><progress aria-label="Upload progress" max={100} value={transfer.percentage}/><small>{formatBytes(transfer.loaded)} of {formatBytes(transfer.size)} · {Math.round(transfer.percentage)}%</small>{transfer.phase==='uploading'&&<button onClick={()=>uploadController.current?.abort()}>Cancel upload</button>}</div>}
     {message&&<div className={styles.notice} role="status" aria-live="polite"><CheckCircle2 size={18}/><span>{message}</span></div>}
     {!content&&<div className={styles.empty}><div className={styles.emptyIcon}><Leaf size={32}/></div><h2>{busy?'Opening your recipe…':'Good food deserves a great page.'}</h2><p>Choose a recipe above to update its photos, add a cooking video,<br/>or make the ingredients and method just right.</p><div className={styles.emptySteps}><span>01 Choose</span><ChevronRight size={15}/><span>02 Make it yours</span><ChevronRight size={15}/><span>03 Publish</span></div></div>}
+    {content&&selectedRecipe?.state==='draft'&&<p role="status" className={styles.notice}>Private new recipe — preview and publish it when you are ready for readers.</p>}
     {content&&<div className={styles.workspace}>
       <div className={styles.editor}>
         <div className={styles.recipeHeading}><div><p className={styles.eyebrow}>EDITING RECIPE</p><h2>{title}</h2></div><span className={`${styles.badge} ${dirty?styles.unsaved:''}`}>{dirty?'Unsaved changes':revision?'Saved draft':'Ready to edit'}</span></div>

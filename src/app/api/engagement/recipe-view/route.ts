@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { getAllRecipeSlugs } from "@/lib/recipes";
+import { getWebsiteRecipe } from "@/lib/publisher/website";
 import { recordRecipeView } from "@/lib/trending";
 
 export async function POST(request: Request) {
@@ -10,7 +10,7 @@ export async function POST(request: Request) {
 
   if (
     !slug ||
-    !getAllRecipeSlugs().includes(slug) ||
+    !(await getWebsiteRecipe(slug)) ||
     sessionId.length < 10 ||
     sessionId.length > 100
   ) {

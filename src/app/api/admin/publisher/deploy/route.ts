@@ -2,7 +2,7 @@ import { kv } from '@vercel/kv';
 import { randomUUID } from 'node:crypto';
 import { authorize } from '@/lib/publisher/auth';
 import { configured, key, type Revision } from '@/lib/publisher/content';
-import { getRecipeBySlug } from '@/lib/recipes';
+import { adminRecipe, readCatalogueFresh } from '@/lib/publisher/catalogue';
 export const dynamic = 'force-dynamic';
 async function vercel(path: string, body?: unknown) {
   if (!process.env.PUBLISHER_VERCEL_TOKEN) throw new Error('Optional deployment integration is not configured');
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   if(!configured())return Response.json({error:'Storage not configured'},{status:503});
   try {
     const {action,slug,revision,deployment}=await req.json();
-    if(typeof slug!=='string'||!getRecipeBySlug(slug))throw new Error('Unknown recipe');
+    if(typeof slug!=='string'||!adminRecipe(slug,await readCatalogueFresh()))throw new Error('Unknown recipe');
     const published=await kv.get<Revision>(key(slug,'published'));
     if(!published || published.revision!==revision)throw new Error('Publish this saved revision first');
     if(action==='verify') {

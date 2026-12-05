@@ -1,7 +1,8 @@
+export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { publishedRecipe } from "@/lib/publisher/content";
+import { getWebsiteRecipe as publishedRecipe } from "@/lib/publisher/website";
 
 import CookingMode from "./CookingMode";
 

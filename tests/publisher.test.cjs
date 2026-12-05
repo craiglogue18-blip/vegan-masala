@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 function load(file,stubs={},globals={}) {
  const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const exports={};vm.runInNewContext(source,{exports,require:n=>stubs[n]||({'next/cache':{unstable_cache:fn=>fn,revalidateTag:()=>{}},react:{cache:fn=>fn}}[n])||require(n),process,Response,Buffer,URL,AbortSignal,setTimeout,clearTimeout,...globals});return exports;
+ const exports={};vm.runInNewContext(source,{exports,require:n=>stubs[n]||({'@/lib/publisher/catalogue':{publicCatalogue:async()=>({entries:{}}),readCatalogueFresh:async()=>({revision:'',entries:{}}),adminRecipe:slug=>stubs['@/lib/recipes']?.getRecipeBySlug?.(slug)},'next/cache':{unstable_cache:fn=>fn,revalidateTag:()=>{}},react:{cache:fn=>fn}}[n])||require(n),process,Response,Buffer,URL,AbortSignal,setTimeout,clearTimeout,...globals});return exports;
 }
 const {authorize}=load('src/lib/publisher/auth.ts');
 const {validate}=load('src/lib/publisher/content.ts',{'@vercel/kv':{kv:{}},'@/lib/recipes':{},'@/lib/recipeDepth':{}});

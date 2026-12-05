@@ -1,8 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 
-import { getPublicRecipes } from "@/lib/recipes";
-import { publishedRecipes } from "@/lib/publisher/content";
+import { getWebsiteRecipes } from "@/lib/publisher/website";
 import type { Recipe } from "@/lib/recipes";
 import { getRecipeImage, isPlaceholderImage } from "@/lib/recipeimages";
 
@@ -19,7 +18,7 @@ export default async function RelatedRecipes({
   max = 6,
   excludeSlugs = [],
 }: Props) {
-  const recipes = await publishedRecipes(getPublicRecipes());
+  const recipes = await getWebsiteRecipes();
 
   const related = recipes
     .map((r: Recipe) => {

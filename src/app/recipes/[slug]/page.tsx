@@ -1,13 +1,13 @@
 import OpeningFrameVideo from "@/components/OpeningFrameVideo";
 import { formatRecipeUpdateDate } from "@/lib/publisher/dates";
-import { publishedRecipe, publishedRecipes } from "@/lib/publisher/content";
+import { getWebsiteRecipe as publishedRecipe, getWebsiteRecipes } from "@/lib/publisher/website";
 // src/app/recipes/[slug]/page.tsx
 import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 
-import { getAllRecipeSlugs, getAllRecipes, type Recipe } from "@/lib/recipes";
+import { getAllRecipeSlugs, type Recipe } from "@/lib/recipes";
 import { getRecipeImage, isPlaceholderImage } from "@/lib/recipeimages";
 import { isCurryHubRecipe } from "@/lib/seo/curryHub";
 import { isDalHubRecipe } from "@/lib/seo/dalHub";
@@ -432,7 +432,7 @@ export default async function RecipePage({
   const updateLabel = formatRecipeUpdateDate(recipe.updatedAt);
   const kitchenNote: Recipe["kitchenNote"] = recipe.kitchenNote;
 
-  const orderedRecipes = (await publishedRecipes(getAllRecipes())).sort((a, b) => a.slug.localeCompare(b.slug));
+  const orderedRecipes = (await getWebsiteRecipes()).sort((a, b) => a.slug.localeCompare(b.slug));
   const recipeIndex = orderedRecipes.findIndex(item => item.slug === slug);
   const previousRecipe = recipeIndex > 0 ? orderedRecipes[recipeIndex - 1] : null;
   const nextRecipe = recipeIndex >= 0 ? orderedRecipes[recipeIndex + 1] ?? null : null;
@@ -666,11 +666,11 @@ export default async function RecipePage({
 
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd).replace(/</g, "\\u003c") }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(recipeJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(recipeJsonLd).replace(/</g, "\\u003c") }}
       />
 
       <Link
