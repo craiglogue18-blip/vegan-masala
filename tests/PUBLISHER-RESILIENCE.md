@@ -20,3 +20,6 @@ node tests/publisher-cache.integration.cjs
 ```
 
 The integration test runs the production build against an ephemeral local Redis REST simulator. It never connects to real KV or changes recipe content. It checks batch reuse, publish invalidation, catalogue/detail agreement, retention of stale published content on failure, and cold-cache failure/recovery. Unit tests cover malformed records, deadlines, filtering/order, drafts/conflicts, authentication and strict production revision verification.
+
+
+Whole-recipe management adds a separately cached membership record. Public pages first resolve that record; a cold membership read failure returns an error rather than exposing removed recipes. Published field overrides retain their existing fallback policy after membership has been checked. New recipes are included only after explicit publication. Removal refreshes both snapshots immediately. See `docs/recipe-publisher.md` for backups and restoration.

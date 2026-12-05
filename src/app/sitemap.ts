@@ -1,18 +1,17 @@
+export const dynamic = "force-dynamic";
 // src/app/sitemap.ts
 import type { MetadataRoute } from "next";
 import fs from "node:fs";
 import path from "node:path";
-import { getAllRecipes } from "@/lib/recipes";
-import { publishedRecipes } from "@/lib/publisher/content";
+import { getWebsiteRecipes } from "@/lib/publisher/website";
 import { getAllGuideSlugs } from "@/lib/guides";
 import { RECIPE_COLLECTIONS } from "@/lib/seo/collections";
-import { isRecipeReadyForIndex } from "@/lib/recipeQuality";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl =
     process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") || "https://www.vegan-masala.com";
 
-  const recipes = (await publishedRecipes(getAllRecipes())).filter(isRecipeReadyForIndex);
+  const recipes = await getWebsiteRecipes();
   const guideSlugs = getAllGuideSlugs();
 
   return [

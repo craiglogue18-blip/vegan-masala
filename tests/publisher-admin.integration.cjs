@@ -24,7 +24,21 @@ async function main() {
         const count = Number(args[2]);
         const keys = args.slice(3, 3 + count), values = args.slice(3 + count);
         const previous = records.get(keys[0]);
-        if ((previous?.revision || '') !== values[0] || (count === 2 && !previous)) return { result: 0 };
+        if ((previous?.revision || '') !== values[0]) return { result: 0 };
+        if(count===2 && keys[1]==='publisher:v1:catalogue') {
+          if((records.get(keys[1])?.revision||'')!==values[2])return {result:0};
+          if(values[1])records.set(keys[0],JSON.parse(values[1]));else records.delete(keys[0]);
+          records.set(keys[1],JSON.parse(values[3]));return {result:1};
+        }
+        if(count===3) {
+          if(args[1].includes('EXISTS')) {
+            if(records.has(keys[1])||records.has(keys[2]))return {result:0};
+            records.set(keys[0],JSON.parse(values[1]));records.set(keys[1],JSON.parse(values[2]));return {result:1};
+          }
+          const draft=records.get(keys[1]);if(!draft||draft.revision!==values[1])return {result:0};
+          records.set(keys[2],draft);records.set(keys[0],JSON.parse(values[2]));return {result:1};
+        }
+        if(count===2 && !previous)return {result:0};
         if (count === 2 && records.get(keys[1])?.archived) return { result: -1 };
         if (count === 1 && !values[1]) records.delete(keys[0]);
         else records.set(count === 1 ? keys[0] : keys[1], count === 1 ? JSON.parse(values[1]) : previous);
@@ -60,15 +74,16 @@ async function main() {
       await pause(100);
     }
     assert.match(output, /Ready in/);
-    for (const path of ['/admin/publisher', '/api/admin/publisher', '/api/admin/publisher/video-coverage', '/api/publisher/upload']) {
+    for (const path of ['/admin/publisher', '/admin/publisher/new', '/api/admin/publisher/catalogue', '/api/admin/publisher', '/api/admin/publisher/video-coverage', '/api/publisher/upload']) {
       assert.equal((await fetch(origin + path)).status, 401);
     }
     assert.equal((await fetch(origin + '/api/admin/publisher', { headers: { Authorization: 'Bearer local-cron-only' } })).status, 401);
     assert.equal((await get('/admin/publisher')).status, 200);
+    const newForm=await get('/admin/publisher/new');assert.equal(newForm.status,200);assert.match(await newForm.text(),/Create private draft/);
     const before = batches;
     const listResponse = await get('/api/admin/publisher'); assert.equal(listResponse.status, 200);
     assert.ok((await listResponse.json()).recipes.some(r => r.slug === slug));
-    assert.equal(batches - before, 1);
+    assert.equal(batches - before, 2);
     const detailResponse = await get(`/api/admin/publisher?slug=${slug}`); assert.equal(detailResponse.status, 200);
     const detail = await detailResponse.json(); assert.equal(detail.draft, null); assert.equal(detail.published, null);
     const content = { ...detail.initial, title: 'Disposable local publisher check', video: `${mediaOrigin}/publisher/${slug}/video.mp4` };
@@ -87,7 +102,34 @@ async function main() {
     assert.equal(coverageAfter.total, coverageBefore.total);
     assert.equal(coverageAfter.recipes.find(r => r.slug === slug).title, content.title);
     console.log('PASS authenticated admin access, batched loading, save/reload, stale conflicts and published-only video coverage');
+    const managedSlug='publisher-disposable-test';
+    const manage=async body=>fetch(origin+(body.action==='create'?'/api/admin/publisher/catalogue':'/api/admin/publisher'),{method:'POST',headers:{Authorization:auth,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({catalogueRevision:records.get('publisher:v1:catalogue')?.revision||'',confirmation:body.slug,publishedRevision:records.get(`publisher:v1:${body.slug}:published`)?.revision||'',...body,action:body.action==='remove'?'archive':body.action})});
+    const create=await manage({action:'create',slug:managedSlug,content:{...content,title:'Disposable Potato Curry',video:''},metadata:{description:'A temporary local test recipe',prepMinutes:5,cookMinutes:10,servings:2}});
+    assert.equal(create.status,200,await create.clone().text());const managedDraft=await create.json();
+    assert.equal((await fetch(origin+'/recipes/'+managedSlug)).status,404);
+    assert.ok(!(await (await fetch(origin+'/recipes')).text()).includes('Disposable Potato Curry'));
+    const newPublish=await fetch(origin+'/api/admin/publisher',{method:'POST',headers:{Authorization:auth,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({action:'publish',slug:managedSlug,revision:managedDraft.revision})});
+    assert.equal(newPublish.status,200,await newPublish.clone().text());
+    const livePage=await fetch(origin+'/recipes/'+managedSlug);assert.equal(livePage.status,200);assert.ok((await livePage.text()).includes('Disposable Potato Curry'));
+    for(const path of ['/recipes','/sitemap.xml','/meal-planner/recipes'])assert.ok((await(await fetch(origin+path)).text()).includes(managedSlug),path+' must include the published recipe');
+    const afterCreate=await(await get('/api/admin/publisher/video-coverage')).json();assert.equal(afterCreate.total,coverageAfter.total+1);
+    assert.equal((await manage({action:'remove',slug:managedSlug})).status,200);
+    assert.equal((await fetch(origin+'/recipes/'+managedSlug)).status,404);
+    assert.equal((await fetch(origin+'/meal-planner/cook/'+managedSlug)).status,404);
+    for(const path of ['/recipes','/sitemap.xml','/meal-planner/recipes'])assert.ok(!(await(await fetch(origin+path)).text()).includes(managedSlug),path+' must omit removed recipe');
+    const beforeRestore=records.get(`publisher:v1:${managedSlug}:published`);
+    assert.equal((await manage({action:'restore',slug:managedSlug})).status,200);
+    assert.equal((await fetch(origin+'/recipes/'+managedSlug)).status,200);
+    assert.deepEqual(records.get(`publisher:v1:${managedSlug}:published`).content,beforeRestore.content);
+    // Source recipe removal must also block direct pages and restore existing content.
+    assert.equal((await manage({action:'remove',slug})).status,200);
+    assert.equal((await fetch(origin+'/recipes/'+slug)).status,404);
+    assert.equal((await manage({action:'restore',slug})).status,200);
+    assert.equal((await fetch(origin+'/recipes/'+slug)).status,200);
+    console.log('PASS private creation, publication, catalogue/sitemap/planner consistency, new/source removal, direct 404 and restoration preserving publication');
 
+
+    const currentPublishedRevision=records.get(key('published')).revision;
     mode = 'error';
     for (const path of ['/api/admin/publisher', `/api/admin/publisher?slug=${slug}`, '/api/admin/publisher/video-coverage']) {
       const response = await get(path); assert.equal(response.status, 503);
@@ -107,7 +149,7 @@ async function main() {
     mode = 'ok';
     const recovered = await (await get(`/api/admin/publisher?slug=${slug}`)).json();
     assert.equal(recovered.draft.revision, saved.revision);
-    assert.equal(recovered.published.revision, saved.revision);
+    assert.equal(recovered.published.revision, currentPublishedRevision);
     console.log('PASS provider failure, malformed draft, five-second timeout and recovery without changing saved revisions');
 
     for (const path of ['/admin/social', '/admin/social/generate', '/admin/social/video', '/admin/social/campaigns', '/admin/social/queue?view=review', '/admin/social/automation', '/admin/social/inbox', '/admin/social/production', '/admin/social/launch-pack', '/admin/newsletters', '/admin/import']) {
@@ -115,12 +157,13 @@ async function main() {
     }
     const publicPage = () => fetch(origin + '/recipes/' + slug, {signal:AbortSignal.timeout(12000)});
     assert.match(await (await publicPage()).text(), /Disposable local publisher check/);
-    const archived = await post({ action: 'archive', publishedRevision: saved.revision });
+    const archived = await post({ action: 'archive', publishedRevision: currentPublishedRevision });
     assert.equal(archived.status, 200);
     const archivedData = await archived.json();
     assert.equal((await publicPage()).status, 404, 'archived recipe must disappear at its existing URL');
     const catalogue = await (await fetch(origin + '/recipes')).text();
-    assert.ok(!catalogue.includes('/recipes/' + slug));
+    const catalogueDOM=require('cheerio').load(catalogue);
+    assert.equal(catalogueDOM(`a[href="/recipes/${slug}"]`).length,0);
     assert.equal((await post({ action: 'publish', revision: saved.revision })).status, 409);
     const restored = await post({ action: 'restore', publishedRevision: archivedData.publishedRevision });
     assert.equal(restored.status, 200);

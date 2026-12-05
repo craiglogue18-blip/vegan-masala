@@ -1,3 +1,4 @@
+import { publicCatalogue } from '@/lib/publisher/catalogue';
 import { kv } from '@vercel/kv';
 import { getAllRecipeSlugs, getRecipeBySlug, type Recipe } from '@/lib/recipes';
 import { unstable_cache } from 'next/cache';
@@ -82,7 +83,8 @@ const readPublishedSnapshot = unstable_cache(async (slugs: string[]) => {
 
 // Metadata and page rendering share the same snapshot within a server request.
 const publishedSnapshot = cache(async () => {
-  const slugs = [...new Set(getAllRecipeSlugs())].sort();
+  const catalogue = await publicCatalogue();
+  const slugs = [...new Set([...getAllRecipeSlugs(),...Object.keys(catalogue.entries)])].sort();
   if (!slugs.length) return {} as Record<string, Revision | null>;
   return readPublishedSnapshot(slugs);
 });
@@ -114,8 +116,8 @@ export async function publishedRecipe(slug: string) {
   if (!base) return null;
   return (await publishedRecipes([base]))[0] ?? null;
 }
-export function initialContent(slug: string): Content {
-  const r = getRecipeBySlug(slug);
+export function initialContent(slug: string, base?: Recipe): Content {
+  const r = base || getRecipeBySlug(slug);
   if (!r) throw new Error('Recipe not found');
   return { title: r.title, ingredients: r.ingredients || (r.ingredientsMarkdown || '').split('\n').filter(s=>/^\s*[-*+] /.test(s)).map(s=>s.replace(/^\s*[-*+] /,'').trim()), instructions: getRecipeDepth(slug)?.instructions || r.instructions || (r.methodMarkdown || '').split('\n').filter(s=>/^\s*\d+[.)] /.test(s)).map(s=>s.replace(/^\s*\d+[.)] /,'').trim()), image: r.image || '', video: r.video || '' };
 }

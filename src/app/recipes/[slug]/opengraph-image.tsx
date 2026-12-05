@@ -1,14 +1,17 @@
+export const dynamic = "force-dynamic";
 // src/app/recipes/[slug]/opengraph-image.tsx
+import { notFound } from "next/navigation";
 import { ImageResponse } from "next/og";
-import { getRecipeBySlug } from "@/lib/recipes";
+import { getWebsiteRecipe } from "@/lib/publisher/website";
 
 export const runtime = "nodejs";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-export default async function Image({ params }: { params: { slug: string } }) {
-  const recipe = getRecipeBySlug(params.slug);
+export default async function Image({ params }: { params: Promise<{ slug: string }> }) {
+  const recipe = await getWebsiteRecipe((await params).slug);
+  if(!recipe)notFound();
 
   const title = recipe?.title ?? "Vegan Masala Recipe";
   const subtitle = recipe?.cuisine ? `${recipe.cuisine} • Vegan Masala` : "Vegan Masala";

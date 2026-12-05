@@ -1,8 +1,8 @@
+export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { getPublicRecipes } from "@/lib/recipes";
-import { publishedRecipes } from "@/lib/publisher/content";
+import { getWebsiteRecipes } from "@/lib/publisher/website";
 import { getRecipeImage, isPlaceholderImage } from "@/lib/recipeimages";
 import { RECIPE_COLLECTIONS } from "@/lib/seo/collections";
 import RecipesClient from "./RecipesClient";
@@ -255,7 +255,7 @@ export default async function RecipesPage({
   searchParams?: Promise<{ tag?: string | string[]; collection?: string | string[] }>;
 }) {
   // Preserve public/indexability filtering; resolve overrides in one cached batch.
-  const recipes = await publishedRecipes(getPublicRecipes());
+  const recipes = await getWebsiteRecipes();
 
   const sp = (await searchParams) ?? {};
   const tagRaw = Array.isArray(sp.tag) ? sp.tag[0] : sp.tag;
@@ -374,7 +374,7 @@ export default async function RecipesPage({
     <main className="mx-auto max-w-7xl px-6 py-10">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g,'\\u003c') }}
       />
 
       <section className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">

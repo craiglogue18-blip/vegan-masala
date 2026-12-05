@@ -22,6 +22,8 @@ function setup(kv, { recipes = [base], denied = null, timers = {} } = {}) {
     getPublicRecipes: () => recipes };
   const content = load('src/lib/publisher/content.ts', {
     '@vercel/kv': { kv }, '@/lib/recipes': recipesModule,
+    '@/lib/publisher/catalogue': { publicCatalogue: async()=>({entries:{}}), readCatalogueFresh:async()=>({entries:{},revision:''}),CATALOGUE_KEY:'publisher:v1:catalogue',refreshCatalogue:()=>{},adminRecipe:slug=>recipesModule.getRecipeBySlug(slug),adminRecipes:()=>recipes },
+    '@/lib/publisher/website': { getWebsiteRecipes:async()=>recipes },
     '@/lib/recipeDepth': { getRecipeDepth: () => null },
     'next/cache': { unstable_cache: fn => fn }, react: { cache: fn => fn },
   });
@@ -29,6 +31,8 @@ function setup(kv, { recipes = [base], denied = null, timers = {} } = {}) {
     '@vercel/kv': { kv }, '@/lib/publisher/content': content,
   }, timers);
   const stubs = { '@vercel/kv': { kv }, '@/lib/recipes': recipesModule,
+    '@/lib/publisher/catalogue': { publicCatalogue: async()=>({entries:{}}), readCatalogueFresh:async()=>({entries:{},revision:''}),CATALOGUE_KEY:'publisher:v1:catalogue',refreshCatalogue:()=>{},adminRecipe:slug=>recipesModule.getRecipeBySlug(slug),adminRecipes:()=>recipes },
+    '@/lib/publisher/website': { getWebsiteRecipes:async()=>recipes },
     '@/lib/publisher/content': { ...content, configured: () => true },
     '@/lib/publisher/adminStorage': storage,
     '@/lib/publisher/auth': { authorize: () => denied },
@@ -45,7 +49,7 @@ test('admin list batches published reads and draft loading fetches both exact re
     return keys.map(k => k.endsWith(':draft') ? revision({ title: 'Draft Dal' }) : revision({ title: 'Published Dal' }));
   }, eval: () => assert.fail('GET must not write'), set: () => assert.fail('GET must not write') };
   const { publisher } = setup(kv);
-  assert.deepEqual(await (await publisher.GET(request())).json(), { recipes: [{ slug: 'dal', title: 'Published Dal' }] });
+  assert.deepEqual(await (await publisher.GET(request())).json(), { recipes: [{ slug: 'dal', title: 'Published Dal',state:'live' }],catalogueRevision:'' });
   const detail = await (await publisher.GET(request('?slug=dal'))).json();
   assert.equal(detail.draft.content.title, 'Draft Dal');
   assert.equal(detail.published.content.title, 'Published Dal');
@@ -133,7 +137,7 @@ test('archive and restore retain published content and reject stale visibility c
     mget: async (...keys) => keys.map(key => key.endsWith(':draft') ? draft : current),
     eval: async (script, keys, [expected, payload]) => {
       if (keys.length === 2 && current?.archived && script.includes('archived')) return -1;
-      assert.deepEqual(Array.from(keys), ['publisher:v1:dal:published']);
+      assert.deepEqual(Array.from(keys), ['publisher:v1:dal:published','publisher:v1:catalogue']);
       if ((current?.revision || '') !== expected) return 0;
       current = payload ? JSON.parse(payload) : null;
       return 1;

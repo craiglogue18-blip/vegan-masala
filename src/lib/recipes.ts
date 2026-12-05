@@ -36,6 +36,7 @@ export type Recipe = {
   publishedAt?: string;
   updatedAt?: string;
   indexable?: boolean;
+  publisherManaged?: boolean;
 
   // optional extra frontmatter
   serves?: number;

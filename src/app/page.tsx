@@ -1,10 +1,10 @@
+export const dynamic = "force-dynamic";
 // src/app/page.tsx
 import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 
-import { getPublicRecipes } from "@/lib/recipes";
-import { publishedRecipes } from "@/lib/publisher/content";
+import { getWebsiteRecipes } from "@/lib/publisher/website";
 import { getAllGuides } from "@/lib/guides";
 import { getRecipeImage, isPlaceholderImage } from "@/lib/recipeimages";
 import DinnerPlanPromo from "@/components/DinnerPlanPromo";
@@ -49,7 +49,7 @@ function getGuideImage(slug: string, image?: string) {
 
 export default async function Home() {
   const [recipes, kitchenCards] = await Promise.all([
-    publishedRecipes(getPublicRecipes()),
+    getWebsiteRecipes(),
     readPublicKitchenPicks().then(async picks => ({ picks, posts: await readKitchenSocialPosts(picks) })),
   ]);
   const guides = getAllGuides();

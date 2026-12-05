@@ -58,3 +58,12 @@ After Publish update, the editor automatically checks the production recipe URL 
 The publishing panel shows Save published update → Verify live recipe → Ready for your readers. Pending publications are checked every ten seconds for up to five minutes while the page is open. Only an exact revision match produces Live and ready to view and a View live recipe link. A timeout or error keeps the result unverified and offers a manual retry. Date labels accept both content-file dates and publisher timestamps.
 
 Recipe video players and publisher previews show the video’s own opening frame, without reusing the recipe hero as a poster. Playback stays paused until Play is pressed. A tiny starting-time fragment and metadata seek prepare the opening frame in Safari; the decoded media dimensions preserve the video aspect ratio. The same shared player is used for all future publisher videos.
+
+
+## Add, remove and restore whole recipes
+
+In Recipe Publisher, choose **Add recipe**. Enter a unique URL name, title, description, cooking times, servings, ingredients and method. **Create private draft** reserves the URL and opens the existing editor. Add media there, save, preview, then publish. Private drafts do not appear on the public website. URL names cannot be changed after creation; description and timing fields are set during creation.
+
+Choose a recipe and use **Remove from website** to hide it from the recipe catalogue, direct recipe page, related recipes, homepage, meal planner, sitemap and video coverage report. A confirmation appears first. Removed recipes remain in the administrator selector with a removed label. **Restore recipe** returns previously published content to the website; an unpublished new recipe returns as a private draft. Removal preserves saved drafts and media and does not delete content files or uploaded assets. Review scheduled social posts and external links separately.
+
+Catalogue membership is stored in `publisher:v1:catalogue`, alongside existing draft and published keys. Back up all of these keys together. Creation, publication and removal compare stored revisions and update membership atomically, so concurrent tabs receive a conflict rather than overwriting changes. Public membership reads share a cached snapshot. A failed initial membership read returns an error rather than making removed recipes reappear; a successful snapshot is retained during failed refreshes.

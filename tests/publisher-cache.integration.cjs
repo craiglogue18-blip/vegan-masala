@@ -13,6 +13,7 @@ async function scenario(coldFailure = false) {
     const request=JSON.parse(body);
     const command = args => {
       if(args[0].toLowerCase()==='mget') {
+        if(args.length===2 && args[1]==='publisher:v1:catalogue')return {result:[null]};
         reads++;
         if(fail)return {error:'Simulated storage failure'};
         return {result:args.slice(1).map(key=>key===`publisher:v1:${slug}:published`?JSON.stringify(revision()):null)};

@@ -1,7 +1,7 @@
 import { authorize } from '@/lib/publisher/auth';
 import { configured } from '@/lib/publisher/content';
 import { readAdminRevisions } from '@/lib/publisher/adminStorage';
-import { getPublicRecipes } from '@/lib/recipes';
+import { getWebsiteRecipes } from '@/lib/publisher/website';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   const denied=authorize(req);if(denied)return denied;
   if(!configured())return Response.json({error:'Persistent KV storage is not configured; published video coverage cannot be verified.'},{status:503});
   try {
-    const recipes=getPublicRecipes();
+    const recipes=await getWebsiteRecipes();
     const published=await readAdminRevisions(recipes.map(r=>({slug:r.slug,stage:'published'})));
     const rows=recipes.flatMap((recipe,i)=>{
       const revision=published[i];
